@@ -16,7 +16,15 @@ export interface Shortcut {
 
 export const SHORTCUTS: Shortcut[] = [
   { keys: '← / →', action: '预览中看上一张 / 下一张', scope: '预览' },
-  { keys: 'Esc', action: '关闭预览、对话框或菜单', scope: '全局' },
+  { keys: '← → ↑ ↓', action: '网格里移动游标（只移动，不改已选）', scope: '网格' },
+  { keys: 'Shift + 方向键', action: '从锚点扩展多选（资源管理器同款）', scope: '网格' },
+  { keys: 'PageUp / PageDown', action: '游标翻一屏', scope: '网格' },
+  { keys: 'Home / End', action: '游标到行首 / 行尾；按住 Ctrl 到首张 / 末张', scope: '网格' },
+  { keys: 'Ctrl + A', action: '全选当前筛选结果', scope: '网格' },
+  { keys: 'Enter / 空格', action: '打开游标所在图片的预览', scope: '网格' },
+  { keys: 'F2', action: '重命名当前图片（网格游标 / 预览当前图），扩展名保持不变', scope: '网格 · 预览' },
+  { keys: 'Ctrl + 1', action: '把焦点送回图片网格', scope: '全局' },
+  { keys: 'Esc', action: '关闭预览、对话框或菜单；网格里清空多选', scope: '全局' },
   { keys: 'Ctrl + C', action: '把当前文件复制到剪贴板，可在资源管理器粘贴', scope: '预览' },
   { keys: 'Enter', action: '在标签输入框里确认并写入标签', scope: '预览' },
   { keys: 'Ctrl + 单击', action: '网格中多选图片（批量加标签、批量移到回收站）', scope: '网格' },

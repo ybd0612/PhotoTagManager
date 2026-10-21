@@ -4,6 +4,7 @@ import { DEFAULT_UI_PREFS } from '../../shared/types';
 import type {
   FolderNode,
   ImageFile,
+  RenameFileResult,
   RootEntry,
   ScanBatch,
   ScanStats,
@@ -64,6 +65,17 @@ interface AppState {
   tagFilter: TagFilterState;
   selectedDir: string | null; // 当前根内相对路径
   selectedImages: Set<string>;
+  /**
+   * 键盘游标：网格里"当前这一张"。
+   * 与 selectedImages（Ctrl 多选/批量操作）、preview（详情）是三件不同的事：
+   * 方向键只移动游标，不动多选；Shift + 方向才从锚点扩展选择。
+   * 存 absPath 而不是索引：筛选、排序、重命名都会让索引错位，absPath 是稳定标识。
+   */
+  focusedAbsPath: string | null;
+  /** Shift 扩展选择的锚点（最后一次不带 Shift 的落点） */
+  selectionAnchorAbsPath: string | null;
+  /** 焦点回位请求计数：预览/对话框关闭后由网格自己 focus 并滚到游标 */
+  gridFocusTick: number;
   /** 文件名搜索串（批次1）：只过滤当前目录视图，不动扫描数据 */
   nameQuery: string;
   /** 视图偏好：排序、缩略图档位与扫描完成提示，启动时从 settings.json 读回 */
@@ -118,8 +130,22 @@ interface AppState {
   selectDir(relPath: string): void;
   toggleSelectImage(id: string): void;
   clearSelection(): void;
+  /** 键盘游标落点；传 null 表示不画游标（筛选后原目标已不在结果里） */
+  setFocusedAbsPath(absPath: string | null): void;
+  /** 用给定 id 集合替换多选（Shift 区间、Ctrl+A 全选走这里） */
+  setSelection(ids: Set<string>): void;
+  /** Shift 扩展选择的起点；普通落点也会刷新它 */
+  setSelectionAnchor(absPath: string | null): void;
+  /** 请求把焦点送回网格并滚到游标（预览、重命名框关闭后调用） */
+  requestGridFocus(): void;
   /** 文件已被移到回收站：把内存里的账目对齐（列表 / 目录计数 / 选中 / 标签 / 预览） */
   removeImagesLocal(absPaths: string[]): void;
+  /**
+   * 文件已在磁盘上改名：把内存账目一次对齐。
+   * 收成一个入口，是因为这件事必须同时改六处（列表 / 标签缓存键 / 选中 id / 预览 / 游标 / 锚点），
+   * 分散在组件里改一定会漏——漏了表现是"界面上还是旧名字"或"选择变成了一个不存在的 id"。
+   */
+  applyRename(fromAbsPath: string, renamed: RenameFileResult): void;
   // 标签筛选
   toggleFilterTag(tag: string): void;
   setFilterMode(mode: 'AND' | 'OR'): void;
@@ -224,6 +250,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   tagFilter: { tags: [], mode: 'AND' },
   selectedDir: null,
   selectedImages: new Set(),
+  focusedAbsPath: null,
+  selectionAnchorAbsPath: null,
+  gridFocusTick: 0,
   nameQuery: '',
   sortKey: DEFAULT_UI_PREFS.sortKey,
   sortDir: DEFAULT_UI_PREFS.sortDir,
@@ -397,6 +426,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       selectedRootId: rootId,
       selectedDir: '',
       selectedImages: new Set(),
+      focusedAbsPath: null,
+      selectionAnchorAbsPath: null,
       scanState: get().scanStateByRoot.get(rootId) ?? 'idle',
       tree: treesByRoot.get(rootId) ?? []
     });
@@ -439,7 +470,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       treesByRoot,
       imagesByDir,
       // 后台扫描非选中根时不重置当前选中根的浏览状态（启动自动扫描所有根场景）
-      ...(isSelected ? { selectedDir: '', selectedImages: new Set(), tree: [] } : {})
+      ...(isSelected ? { selectedDir: '', selectedImages: new Set(), focusedAbsPath: null, selectionAnchorAbsPath: null, tree: [] } : {})
     });
   },
 
@@ -554,7 +585,13 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   // ---- 目录/选择 ----
   selectDir: (relPath) => {
-    set({ selectedDir: relPath, selectedImages: new Set() });
+    // 换目录就换了一批图，旧游标与锚点都失去意义
+    set({
+      selectedDir: relPath,
+      selectedImages: new Set(),
+      focusedAbsPath: null,
+      selectionAnchorAbsPath: null
+    });
   },
 
   toggleSelectImage: (id) => {
@@ -564,7 +601,15 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ selectedImages });
   },
 
-  clearSelection: () => set({ selectedImages: new Set() }),
+  clearSelection: () => set({ selectedImages: new Set(), selectionAnchorAbsPath: null }),
+
+  setFocusedAbsPath: (focusedAbsPath) => set({ focusedAbsPath }),
+
+  setSelection: (ids) => set({ selectedImages: new Set(ids) }),
+
+  setSelectionAnchor: (selectionAnchorAbsPath) => set({ selectionAnchorAbsPath }),
+
+  requestGridFocus: () => set({ gridFocusTick: get().gridFocusTick + 1 }),
 
   // ---- 标签筛选 ----
   toggleFilterTag: (tag) => {
@@ -623,13 +668,82 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!patch) return;
     const treesByRoot = new Map(s.treesByRoot);
     for (const rootId of patch.touchedRootIds) treesByRoot.set(rootId, rebuildRootChildren(rootId));
+    // 游标/锚点落在被删的那几张上时不能留着：它指向的文件已经不在磁盘上了
+    const removed = new Set(absPaths);
     set({
       imagesByDir: patch.imagesByDir,
       selectedImages: patch.selectedImages,
       ...(patch.tagCache ? { tagCache: patch.tagCache, tagCounts: recomputeTagCounts(patch.tagCache) } : {}),
       preview: patch.preview,
+      ...(s.focusedAbsPath && removed.has(s.focusedAbsPath) ? { focusedAbsPath: null } : {}),
+      ...(s.selectionAnchorAbsPath && removed.has(s.selectionAnchorAbsPath) ? { selectionAnchorAbsPath: null } : {}),
       treesByRoot,
       tree: s.selectedRootId ? treesByRoot.get(s.selectedRootId) ?? [] : s.tree
+    });
+  },
+
+  applyRename: (fromAbsPath, renamed) => {
+    const s = get();
+    let old: ImageFile | undefined;
+    for (const arr of s.imagesByDir.values()) {
+      old = arr.find((img) => img.absPath === fromAbsPath);
+      if (old) break;
+    }
+    // 账本上没有这张（例如扫描后又被外部程序挪走了）：什么都不用改
+    if (!old) return;
+
+    const relPath = old.dirRelPath ? `${old.dirRelPath}/${renamed.name}` : renamed.name;
+    const next: ImageFile = {
+      ...old,
+      id: renamed.id,
+      absPath: renamed.absPath,
+      name: renamed.name,
+      relPath,
+      ext: renamed.ext,
+      size: renamed.size,
+      mtimeMs: renamed.mtimeMs
+    };
+
+    const imagesByDir = new Map(s.imagesByDir);
+    for (const [key, arr] of imagesByDir) {
+      const index = arr.findIndex((img) => img.absPath === fromAbsPath);
+      if (index === -1) continue;
+      const copy = [...arr];
+      copy[index] = next;
+      imagesByDir.set(key, copy);
+      break;
+    }
+
+    // 标签缓存按 absPath 存，键要跟着搬过去；标签集合本身没变，计数不用重算
+    const tagCache = new Map(s.tagCache);
+    if (tagCache.has(fromAbsPath)) {
+      const tags = tagCache.get(fromAbsPath) ?? [];
+      tagCache.delete(fromAbsPath);
+      tagCache.set(renamed.absPath, tags);
+    }
+
+    // 选中集合按 id 存，而 id 是路径派生的：不跟着换，这条选择就指向了一个不存在的 id
+    let selectedImages = s.selectedImages;
+    if (selectedImages.has(old.id)) {
+      selectedImages = new Set(selectedImages);
+      selectedImages.delete(old.id);
+      selectedImages.add(renamed.id);
+    }
+
+    // 预览列表是打开时的快照：只换这一项，序号不动（重命名不改浏览顺序）
+    let preview = s.preview;
+    if (preview) {
+      const list = preview.list.map((img) => (img.absPath === fromAbsPath ? next : img));
+      preview = { ...preview, list, image: list[preview.index] ?? preview.image };
+    }
+
+    set({
+      imagesByDir,
+      tagCache,
+      ...(selectedImages !== s.selectedImages ? { selectedImages } : {}),
+      preview,
+      ...(s.focusedAbsPath === fromAbsPath ? { focusedAbsPath: renamed.absPath } : {}),
+      ...(s.selectionAnchorAbsPath === fromAbsPath ? { selectionAnchorAbsPath: renamed.absPath } : {})
     });
   },
 

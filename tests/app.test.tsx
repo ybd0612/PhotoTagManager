@@ -59,6 +59,17 @@ function createMockApi(): PhotoTagApi {
     openFolderInExplorer: vi.fn(async () => ({ ok: true as const, data: undefined })),
     openExternal: vi.fn(async () => ({ ok: true as const, data: undefined })),
     revealFileInExplorer: vi.fn(async () => ({ ok: true as const, data: undefined })),
+    renameFile: vi.fn(async (req: { absPath: string; newStem: string }) => ({
+      ok: true as const,
+      data: {
+        id: 'rid',
+        absPath: req.absPath,
+        name: `${req.newStem}.jpg`,
+        ext: '.jpg',
+        size: 1,
+        mtimeMs: 1
+      }
+    })),
     trashFiles: vi.fn(async () => ({ ok: true as const, data: { trashed: [] as string[], failed: [] } })),
     getPrefs: vi.fn(async () => ({ ok: true as const, data: { sortKey: "name" as const, sortDir: "asc" as const, thumbSize: "small" as const, scanDoneToast: false, proxyRules: "", treeCollapsed: false, filterBarVisible: true, exifPanelExpanded: true } })),
     setPrefs: vi.fn(async () => ({ ok: true as const, data: { sortKey: "name" as const, sortDir: "asc" as const, thumbSize: "small" as const, scanDoneToast: false, proxyRules: "", treeCollapsed: false, filterBarVisible: true, exifPanelExpanded: true } })),

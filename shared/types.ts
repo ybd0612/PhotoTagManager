@@ -202,6 +202,27 @@ export interface TrashResult {
   failed: Array<{ absPath: string; reason: string }>;
 }
 
+/** 重命名请求：只传文件名主体，扩展名由主进程沿用原文件的 */
+export interface RenameFileRequest {
+  absPath: string;
+  /** 新文件名主体（不含扩展名）。渲染层拿不到 crypto，扩展名不让它决定 */
+  newStem: string;
+}
+
+/**
+ * 重命名结果：新路径与派生字段。
+ * id 必须由主进程给（sha1(absPath) 前 16 位，与扫描器同一算法），
+ * relPath 由渲染层用 dirRelPath + name 拼，主进程不需要知道根目录。
+ */
+export interface RenameFileResult {
+  id: string;
+  absPath: string;
+  name: string;
+  ext: string;
+  size: number;
+  mtimeMs: number;
+}
+
 /** preload 暴露到 window.api 的白名单接口（electron/preload.ts 与 src/api.ts 严格一致） */
 export interface PhotoTagApi {
   // 移到系统回收站（可恢复）；主进程只放行落在已添加根目录内的路径
@@ -240,6 +261,8 @@ export interface PhotoTagApi {
   openExternal(url: string): Promise<IpcResult<void>>;
   // 在资源管理器中定位文件
   revealFileInExplorer(absPath: string): Promise<IpcResult<void>>;
+  /** 重命名：只改文件名主体，扩展名沿用原文件；目标已存在时拒绝，不覆盖 */
+  renameFile(req: RenameFileRequest): Promise<IpcResult<RenameFileResult>>;
   // 复制文件到剪贴板（FileNameW 格式，可在资源管理器粘贴；text 同时写入路径）
   copyFileToClipboard(absPath: string): Promise<IpcResult<void>>;
   // 复制纯文本到剪贴板（底部状态栏「点击复制路径」）

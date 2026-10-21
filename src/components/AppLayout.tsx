@@ -26,6 +26,7 @@ import { useRootActions } from '../hooks/useRootActions';
 import { collectDirAndDescendants } from '../utils/folders';
 import { countImagesInDirs } from '../utils/treeRows';
 import { scanProgressPercent, scanStatusLabel } from '../utils/scanStatus';
+import { isEditableTarget, isPlainCtrl } from '../utils/keyboard';
 import { BrandLogo } from './BrandLogo';
 import { FolderTree } from './FolderTree';
 import { TagFilterBar } from './TagFilterBar';
@@ -170,25 +171,25 @@ export function AppLayout(): JSX.Element {
   }, [update.check]);
 
   /**
-   * 全局键位：`?` 唤出快捷键列表（批次3 G11）、`Ctrl + B` 收起/展开左栏。
+   * 全局键位：`?` 唤出快捷键列表（批次3 G11）、`Ctrl + B` 收起/展开左栏、`Ctrl + 1` 回网格。
    * 输入框里打问号是正常输入（文件名里就有 `?`），所以先挡掉可编辑目标再响应；
-   * Ctrl+B 不产生文本，输入框里按也照样切换。
+   * Ctrl+B / Ctrl+1 不产生文本，输入框里按也照样生效。
    */
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'b') {
+      if (isPlainCtrl(e) && e.key.toLowerCase() === 'b') {
         e.preventDefault();
         toggleTreeCollapsed();
         return;
       }
-      if (e.key !== '?') return;
-      const el = e.target as HTMLElement | null;
-      if (
-        el &&
-        (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable === true)
-      ) {
+      // 从目录树/搜索框回到图片区的键盘出口（出去容易、回来难，这条补上回路）
+      if (isPlainCtrl(e) && e.key === '1') {
+        e.preventDefault();
+        useAppStore.getState().requestGridFocus();
         return;
       }
+      if (e.key !== '?') return;
+      if (isEditableTarget(e.target)) return;
       setSettingsTab('shortcuts');
       setSettingsOpen(true);
     };

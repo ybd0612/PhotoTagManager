@@ -6,8 +6,10 @@ import { rootKey, useAppStore } from '../store/useAppStore';
 import { useThumbnails } from '../hooks/useThumbnails';
 import { rescan } from '../hooks/useScan';
 import { useTrashImages } from '../hooks/useTrashImages';
+import { useRenameImage } from '../hooks/useRenameImage';
 import { call, getApi, toFileUrl } from '../api';
 import { collectDirAndDescendants } from '../utils/folders';
+import { isEditableTarget, isPlainCtrl } from '../utils/keyboard';
 import { matchName, ROW_RATIO, sortImages, THUMB_SIZES } from '../utils/viewFilters';
 import { overlay, tokens } from '../theme/tokens';
 import type { ImageFile } from '../../shared/types';
@@ -15,10 +17,21 @@ import type { ImageFile } from '../../shared/types';
 /**
  * 缩略图网格（R09）：react-window 虚拟滚动，只渲染可视区；D4 性能策略④。
  * 支持 Ctrl/⌘ 多选、点击预览；标签角标右下角展示。
+ *
+ * 键盘模型（2026-10-21）：**容器聚焦 + 单游标**，不给每个 cell 加 tabIndex。
+ * 两条理由：① 一屏几十个 tile 都是 tab stop 时 Tab 键等于废掉；
+ * ② react-window 会卸载视口外的 cell，焦点挂在 cell 上一滚动就掉到 body，方向键随即失效。
+ * 所以焦点始终在容器上，cell 只是画布：游标由 aria-activedescendant 指认。
+ *
+ * 三态分离：游标（方向键，只管"我在哪"）/ 多选（Shift+方向、Ctrl+A、Ctrl+单击）/ 预览（Enter）。
+ * 方向键不动多选——批量条那套依赖 Ctrl 多选，改成"单选替换"要把扩展选择全部重做。
  */
 
 /** 网格间距：走 8pt 刻度的 s4（16px）。比原来的 12 松一档，tile 之间的呼吸感是「高级」的一半来源 */
 const GAP = 16;
+
+/** 单元格 DOM id：容器用 aria-activedescendant 指认游标（读屏跟着走） */
+const cellDomId = (index: number): string => `ptm-grid-cell-${index}`;
 
 const PLACEHOLDER = `data:image/svg+xml;utf8,${encodeURIComponent(
   `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="140"><rect width="100%" height="100%" fill="#f1f3f6"/><text x="50%" y="50%" fill="#8a929e" font-size="13" text-anchor="middle" dominant-baseline="middle">加载中…</text></svg>`
@@ -55,8 +68,10 @@ export function ThumbnailGrid(): JSX.Element {
   const tagFilter = useAppStore((s) => s.tagFilter);
   const tagCache = useAppStore((s) => s.tagCache);
   const selectedImages = useAppStore((s) => s.selectedImages);
-  const toggleSelectImage = useAppStore((s) => s.toggleSelectImage);
   const setPreview = useAppStore((s) => s.setPreview);
+  // 游标（键盘焦点位置）与「把焦点送回网格」的请求计数
+  const focusedAbsPath = useAppStore((s) => s.focusedAbsPath);
+  const gridFocusTick = useAppStore((s) => s.gridFocusTick);
   const nameQuery = useAppStore((s) => s.nameQuery);
   const sortKey = useAppStore((s) => s.sortKey);
   const sortDir = useAppStore((s) => s.sortDir);
@@ -85,6 +100,7 @@ export function ThumbnailGrid(): JSX.Element {
   const [range, setRange] = useState<GridRange | null>(null);
   const [contextMenu, setContextMenu] = useState<{ mouseX: number; mouseY: number; image: ImageFile; paths: string[] } | null>(null);
   const { askTrash, dialog: trashDialog } = useTrashImages();
+  const { askRename, dialog: renameDialog } = useRenameImage();
   const [imageErrors, setImageErrors] = useState<Set<string>>(new Set());
   const [retryNonce, setRetryNonce] = useState<Map<string, number>>(new Map());
 
@@ -111,6 +127,12 @@ export function ThumbnailGrid(): JSX.Element {
    * 观察器从此不再回调，尺寸永远停在"还没有多选条"时的高度——批量条一出现，网格就溢出压住底部状态栏。
    */
   const observerRef = useRef<ResizeObserver | null>(null);
+  /** 网格滚动实例：方向键移动后要 scrollToItem 把人跟过去 */
+  const gridRef = useRef<FixedSizeGrid>(null);
+  /** 真正带 tabIndex 的网格容器（首帧量尺分支和空态分支也走 attachContainer，不能混用） */
+  const gridHostRef = useRef<HTMLDivElement | null>(null);
+  /** 已处理过的焦点回位请求：避免筛选/重渲时反复抢焦点 */
+  const handledFocusTick = useRef(0);
   const attachContainer = useCallback((el: HTMLDivElement | null) => {
     observerRef.current?.disconnect();
     observerRef.current = null;
@@ -124,12 +146,228 @@ export function ThumbnailGrid(): JSX.Element {
     observerRef.current = ro;
   }, []);
   useEffect(() => () => observerRef.current?.disconnect(), []);
+  /**
+   * 网格分支的容器 ref：既要测尺（attachContainer），又要作为键盘焦点宿主。
+   * 用 useCallback 稳定下来——内联箭头函数每次渲染都是新引用，React 会先解绑 null 再绑回，
+   * ResizeObserver 跟着反复重建。
+   */
+  const attachGridHost = useCallback(
+    (el: HTMLDivElement | null) => {
+      gridHostRef.current = el;
+      attachContainer(el);
+    },
+    [attachContainer]
+  );
   // 列宽基准来自偏好档位；列宽再自适应填满容器，避免右侧留白。行高按 168×148 的比例跟随
   const baseColWidth = THUMB_SIZES[thumbSize];
   const cols = Math.max(1, Math.floor((size.width + GAP) / (baseColWidth + GAP)));
   const colWidth = Math.max(baseColWidth, Math.floor((size.width - (cols - 1) * GAP) / cols));
   const rowHeightPx = Math.round(colWidth * ROW_RATIO);
   const rowCount = Math.ceil(filtered.length / cols);
+
+  /** 游标在当前筛选结果里的位置；-1 = 没有游标（或原目标已被筛掉） */
+  const focusedIndex = useMemo(
+    () => (focusedAbsPath === null ? -1 : filtered.findIndex((image) => image.absPath === focusedAbsPath)),
+    [filtered, focusedAbsPath]
+  );
+  /** 可见行数：PageUp/PageDown 一屏一屏走 */
+  const visibleRows = range ? Math.max(1, range.r1 - range.r0 + 1) : 1;
+
+  const scrollToIndex = useCallback(
+    (index: number): void => {
+      if (index < 0 || index >= filtered.length || cols <= 0) return;
+      gridRef.current?.scrollToItem({
+        rowIndex: Math.floor(index / cols),
+        columnIndex: index % cols,
+        align: 'auto'
+      });
+    },
+    [cols, filtered.length]
+  );
+
+  /**
+   * 把游标落到 index。
+   * extend = 按住 Shift：从锚点一路扩到 index，**替换**成这段连续区间（资源管理器同款）；
+   * 不按 Shift：只移游标，多选原样不动（用户明确要求方向键不碰选择）。
+   */
+  const applyFocus = useCallback(
+    (index: number, extend: boolean): void => {
+      const target = filtered[index];
+      if (!target) return;
+      const state = useAppStore.getState();
+      const anchor =
+        state.selectionAnchorAbsPath && filtered.some((image) => image.absPath === state.selectionAnchorAbsPath)
+          ? state.selectionAnchorAbsPath
+          : target.absPath;
+      state.setFocusedAbsPath(target.absPath);
+      if (extend) {
+        const anchorIndex = filtered.findIndex((image) => image.absPath === anchor);
+        const from = anchorIndex < 0 ? index : Math.min(anchorIndex, index);
+        const to = anchorIndex < 0 ? index : Math.max(anchorIndex, index);
+        state.setSelection(new Set(filtered.slice(from, to + 1).map((image) => image.id)));
+        // 锚点保持不动：连按 Shift+方向 才是"从起点一路扩"；没锚点时才拿当前位置当起点
+        if (anchorIndex < 0) state.setSelectionAnchor(target.absPath);
+      } else {
+        // 不带 Shift 的落点成为下一次 Shift 扩展的锚点
+        state.setSelectionAnchor(target.absPath);
+      }
+    },
+    [filtered]
+  );
+
+  const moveFocus = useCallback(
+    (delta: number, extend: boolean): void => {
+      if (filtered.length === 0) return;
+      if (focusedIndex < 0) {
+        // 还没有游标：向下/向右从第一张起，向上/向左从最后一张起
+        const start = delta >= 0 ? 0 : filtered.length - 1;
+        applyFocus(start, extend);
+        scrollToIndex(start);
+        return;
+      }
+      const next = Math.max(0, Math.min(filtered.length - 1, focusedIndex + delta));
+      applyFocus(next, extend);
+      scrollToIndex(next);
+    },
+    [applyFocus, filtered.length, focusedIndex, scrollToIndex]
+  );
+
+  const focusLineEdge = useCallback(
+    (side: 'start' | 'end', whole: boolean): void => {
+      if (filtered.length === 0) return;
+      const base = focusedIndex < 0 ? 0 : focusedIndex;
+      const rowStart = Math.floor(base / cols) * cols;
+      const index = whole
+        ? side === 'start'
+          ? 0
+          : filtered.length - 1
+        : side === 'start'
+          ? rowStart
+          : Math.min(rowStart + cols - 1, filtered.length - 1);
+      applyFocus(index, false);
+      scrollToIndex(index);
+    },
+    [applyFocus, cols, filtered.length, focusedIndex, scrollToIndex]
+  );
+
+  const selectAllVisible = useCallback((): void => {
+    if (filtered.length === 0) return;
+    const state = useAppStore.getState();
+    state.setSelection(new Set(filtered.map((image) => image.id)));
+    state.setSelectionAnchor(filtered[focusedIndex >= 0 ? focusedIndex : 0].absPath);
+    if (focusedIndex < 0) {
+      state.setFocusedAbsPath(filtered[0].absPath);
+      scrollToIndex(0);
+    }
+  }, [filtered, focusedIndex, scrollToIndex]);
+
+  /**
+   * 网格键盘统一入口：挂在容器上（不是 window）。
+   * 预览打开时焦点在预览里，所以 ←/→ 天然归预览翻页，两层不会抢键。
+   */
+  const handleGridKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
+    if (isEditableTarget(event.target)) return;
+    const extend = event.shiftKey;
+    switch (event.key) {
+      case 'ArrowLeft':
+        event.preventDefault();
+        moveFocus(-1, extend);
+        break;
+      case 'ArrowRight':
+        event.preventDefault();
+        moveFocus(1, extend);
+        break;
+      case 'ArrowUp':
+        event.preventDefault();
+        moveFocus(-cols, extend);
+        break;
+      case 'ArrowDown':
+        event.preventDefault();
+        moveFocus(cols, extend);
+        break;
+      case 'PageUp':
+        event.preventDefault();
+        moveFocus(-visibleRows * cols, extend);
+        break;
+      case 'PageDown':
+        event.preventDefault();
+        moveFocus(visibleRows * cols, extend);
+        break;
+      case 'Home':
+        event.preventDefault();
+        focusLineEdge('start', event.ctrlKey);
+        break;
+      case 'End':
+        event.preventDefault();
+        focusLineEdge('end', event.ctrlKey);
+        break;
+      case 'Enter':
+      case ' ':
+        // 空格保持原行为：在网格里打开预览（不改成"切换多选"）
+        if (focusedIndex >= 0) {
+          event.preventDefault();
+          setPreview(filtered[focusedIndex], filtered);
+        }
+        break;
+      case 'a':
+      case 'A':
+        if (isPlainCtrl(event.nativeEvent)) {
+          event.preventDefault();
+          selectAllVisible();
+        }
+        break;
+      case 'F2':
+        // 重命名的键盘入口：与右键菜单同一个框、同一条 IPC
+        if (focusedIndex >= 0) {
+          event.preventDefault();
+          askRename(filtered[focusedIndex]);
+        }
+        break;
+      case 'Escape':
+        if (useAppStore.getState().selectedImages.size > 0) {
+          event.preventDefault();
+          useAppStore.getState().clearSelection();
+        }
+        break;
+      case 'ContextMenu':
+      case 'F10': {
+        // Shift+F10 是键盘上的右键菜单；裸 F10 留给系统
+        if (event.key === 'F10' && !event.shiftKey) break;
+        if (focusedIndex < 0) break;
+        event.preventDefault();
+        // 游标那张的屏幕位置：虚拟滚动下只能从 DOM 取，取不到就退回窗口中心
+        const rect = document.getElementById(cellDomId(focusedIndex))?.getBoundingClientRect();
+        openContextMenu(
+          filtered[focusedIndex],
+          rect ? rect.left + rect.width / 2 : window.innerWidth / 2,
+          rect ? rect.top + rect.height / 2 : window.innerHeight / 2
+        );
+        break;
+      }
+      default:
+        break;
+    }
+  };
+
+  /** 容器拿到焦点时还没有游标（Tab 进来 / 关掉预览回来），把游标落到第一张 */
+  const handleGridFocus = (event: React.FocusEvent<HTMLDivElement>): void => {
+    if (event.target !== event.currentTarget) return;
+    const state = useAppStore.getState();
+    if (state.focusedAbsPath && filtered.some((image) => image.absPath === state.focusedAbsPath)) return;
+    if (filtered.length === 0) return;
+    applyFocus(0, false);
+    scrollToIndex(0);
+  };
+
+  // 预览/对话框关掉后把焦点送回网格，并滚到游标——否则键盘链断在 body 上
+  useEffect(() => {
+    if (gridFocusTick === handledFocusTick.current) return;
+    const host = gridHostRef.current;
+    if (!host || size.width <= 0) return;
+    handledFocusTick.current = gridFocusTick;
+    host.focus({ preventScroll: true });
+    scrollToIndex(focusedIndex >= 0 ? focusedIndex : 0);
+  }, [gridFocusTick, size.width, focusedIndex, scrollToIndex]);
 
   // 可视区 absPath（仅请求视口内缩略图/标签）
   const visibleAbsPaths = useMemo(() => {
@@ -148,11 +386,18 @@ export function ThumbnailGrid(): JSX.Element {
   const { thumbnails } = useThumbnails(visibleAbsPaths, thumbnailVersions);
 
   const handleCellClick = (image: ImageFile, index: number, ctrl: boolean): void => {
+    const state = useAppStore.getState();
+    // 点谁谁的游标就落谁身上：从预览回来时方向键从这里继续走
+    state.setFocusedAbsPath(image.absPath);
     if (ctrl) {
       // Ctrl/⌘ + 单击：显式多选切换
-      toggleSelectImage(image.id);
+      state.toggleSelectImage(image.id);
+      state.setSelectionAnchor(image.absPath);
+      // 多选时焦点要留在网格里，否则紧接着按方向键没反应
+      gridHostRef.current?.focus({ preventScroll: true });
       return;
     }
+    state.setSelectionAnchor(image.absPath);
     // 普通单击：仅打开预览，不改变选中状态（多选需 Ctrl/⌘，避免误选）
     setPreview(image, filtered);
   };
@@ -225,28 +470,21 @@ export function ThumbnailGrid(): JSX.Element {
     const directPreview = image.ext === '.gif' || image.ext === '.webp';
     const tags = tagCache.get(image.absPath) ?? image.tags ?? [];
     const selected = selectedImages.has(image.id);
+    const focused = image.absPath === focusedAbsPath;
     const imageError = imageErrors.has(image.absPath);
     const nonce = retryNonce.get(image.absPath) ?? 0;
     const imageSrc = directPreview ? toFileUrl(image.absPath) : (thumb?.dataUrl ?? PLACEHOLDER);
 
     return (
-      <div style={{ ...style, padding: GAP / 2 }}>
+      // 子项不再是 tab stop：键盘入口只有一个（外层容器），见文件头注释
+      <div style={{ ...style, padding: GAP / 2 }} role="gridcell" id={cellDomId(index)} aria-selected={selected}>
         <Card
           className="relative h-full w-full cursor-pointer select-none overflow-hidden"
           role="button"
-          tabIndex={0}
           aria-label={`打开图片预览：${image.name}`}
           onClick={(e) => handleCellClick(image, index, e.ctrlKey || e.metaKey)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              handleCellClick(image, index, false);
-            } else if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
-              e.preventDefault();
-              const rect = e.currentTarget.getBoundingClientRect();
-              openContextMenu(image, rect.left + rect.width / 2, rect.top + rect.height / 2);
-            }
-          }}
+          // 先于容器 focus 落游标：否则容器 onFocus 会先把游标拽到第一张，再被 click 覆盖，肉眼闪一下
+          onMouseDown={() => useAppStore.getState().setFocusedAbsPath(image.absPath)}
           onContextMenu={(e) => handleContextMenu(e, image)}
           sx={{
             // 静止态不带阴影：一屏几十个 tile 同时画阴影是纯绘制开销，而 tile 本身就是照片，
@@ -255,12 +493,26 @@ export function ThumbnailGrid(): JSX.Element {
             '& img': { transition: 'transform var(--ptm-t-base) var(--ptm-ease)' },
             '&:hover': { transform: 'translateY(-1px)', boxShadow: 'var(--ptm-shadow-pop)' },
             '&:hover img': { transform: 'scale(1.02)' },
-            // 选中：内描边（不挤动布局）再压一层主色半透明底，一眼看得出这张被选了
+            // 选中：内描边用伪元素画，好让「游标」的外环（outline）与它叠加而不互相覆盖；
+            // hover 的 box-shadow 也压不到它。再压一层主色半透明底，一眼看得出这张被选了
             ...(selected
-              ? { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: '-2px', bgcolor: 'primary.soft' }
+              ? {
+                  bgcolor: 'primary.soft',
+                  '&::after': {
+                    content: '""',
+                    position: 'absolute',
+                    inset: 0,
+                    border: '2px solid',
+                    borderColor: 'primary.main',
+                    borderRadius: 'inherit',
+                    pointerEvents: 'none'
+                  }
+                }
               : {}),
-            // 键盘焦点：外描边环，与选中分成两档，Tab 走到哪儿都看得见
-            '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.light', outlineOffset: '2px' }
+            // 游标：外环 + 深一档主色，与「选中」的内描边分成两档，同屏共存也读得清
+            ...(focused
+              ? { outline: '2px solid', outlineColor: 'primary.dark', outlineOffset: '2px' }
+              : {})
           }}
         >
           {imageError ? (
@@ -339,8 +591,19 @@ export function ThumbnailGrid(): JSX.Element {
       {/* 多选操作条：批量添加标签 / 清除选择 */}
       {selectedImages.size > 0 && <BatchTagBar selectedIds={selectedImages} />}
       {/* overflow-hidden：观察器回调比布局晚一帧，容器缩小的那一帧里网格仍是旧高度，不裁剪就会画到状态栏上 */}
-      <div ref={attachContainer} className="min-h-0 flex-1 overflow-hidden">
+      {/* 键盘入口只有这一个：容器 focusable，子项不是 tab stop（理由见文件头注释） */}
+      <div
+        ref={attachGridHost}
+        className="min-h-0 flex-1 overflow-hidden outline-none"
+        tabIndex={0}
+        role="grid"
+        aria-label="图片网格"
+        aria-activedescendant={focusedIndex >= 0 ? cellDomId(focusedIndex) : undefined}
+        onKeyDown={handleGridKeyDown}
+        onFocus={handleGridFocus}
+      >
         <FixedSizeGrid
+          ref={gridRef}
           columnCount={cols}
           columnWidth={colWidth}
           height={size.height}
@@ -368,6 +631,16 @@ export function ThumbnailGrid(): JSX.Element {
       >
         <MenuItem autoFocus onClick={() => void handleRevealInExplorer()}>在资源管理器中打开</MenuItem>
         <MenuItem
+          data-testid="menu-rename"
+          onClick={() => {
+            const image = contextMenu?.image;
+            setContextMenu(null);
+            if (image) askRename(image);
+          }}
+        >
+          重命名（F2）
+        </MenuItem>
+        <MenuItem
           data-testid="menu-trash"
           onClick={() => {
             const paths = contextMenu?.paths ?? [];
@@ -379,6 +652,7 @@ export function ThumbnailGrid(): JSX.Element {
         </MenuItem>
       </Menu>
       {trashDialog}
+      {renameDialog}
     </div>
   );
 }

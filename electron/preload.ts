@@ -50,6 +50,8 @@ const api: PhotoTagApi = {
   openExternal: (url: string) => ipcRenderer.invoke('shell:open-external', url),
   // 在资源管理器中定位文件
   revealFileInExplorer: (absPath: string) => ipcRenderer.invoke('file:reveal-in-explorer', absPath),
+  // 重命名（只改文件名主体，扩展名沿用原文件）
+  renameFile: (req) => ipcRenderer.invoke('file:rename', req),
   // 移到系统回收站（可恢复）
   trashFiles: (absPaths: string[]) => ipcRenderer.invoke('file:trash', absPaths),
   // 视图偏好（排序、缩略图档位）读写

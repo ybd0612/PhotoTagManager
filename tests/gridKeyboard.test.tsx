@@ -1,0 +1,167 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, fireEvent, cleanup } from '@testing-library/react';
+import { ThumbnailGrid } from '../src/components/ThumbnailGrid';
+import { rootKey, useAppStore } from '../src/store/useAppStore';
+import type { ImageFile, PhotoTagApi } from '../shared/types';
+
+/**
+ * 网格键盘导航。钉住的是四条语义（2026-10-21 用户拍板）：
+ * ① 方向键**只移动游标**，不改变已选；② Shift+方向从锚点扩展多选；
+ * ③ Ctrl+A 全选当前筛选结果；④ 键盘入口只有一个（容器），子项不再是 tab stop。
+ *
+ * 焦点模型为什么是「容器 + aria-activedescendant」而不是每个 cell 一个 tabIndex：
+ * react-window 会卸载视口外的 cell，焦点挂在 cell 上一滚动就掉到 body —— 这里也顺手钉住子项不可 Tab。
+ */
+
+class ImmediateResizeObserver {
+  constructor(private cb: (entries: { contentRect: { width: number; height: number } }[]) => void) {}
+  observe(): void {
+    this.cb([{ contentRect: { width: 1000, height: 696 } }]);
+  }
+  unobserve(): void {}
+  disconnect(): void {}
+}
+
+const ok = <T,>(data: T) => Promise.resolve({ ok: true as const, data });
+const api = {
+  onThumbReady: vi.fn(() => () => undefined),
+  getThumbnail: vi.fn(async () => ok(null)),
+  readBulkTags: vi.fn(async () => ok([])),
+  revealFileInExplorer: vi.fn(async () => ok(undefined)),
+  trashFiles: vi.fn(async () => ok({ trashed: [], failed: [] }))
+} as unknown as PhotoTagApi;
+
+function makeImage(name: string): ImageFile {
+  return {
+    id: `id-${name}`,
+    absPath: `C:\\Photos\\${name}`,
+    relPath: name,
+    name,
+    ext: '.jpg',
+    size: 1024,
+    mtimeMs: 1,
+    dirRelPath: '',
+    tags: []
+  };
+}
+
+const NAMES = ['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg', 'e.jpg', 'f.jpg', 'g.jpg', 'h.jpg'];
+
+function grid(): HTMLElement {
+  const el = document.querySelector('[role="grid"]');
+  expect(el, '网格容器不存在').toBeTruthy();
+  return el as HTMLElement;
+}
+
+function state() {
+  return useAppStore.getState();
+}
+
+beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', ImmediateResizeObserver);
+  vi.stubGlobal('api', api);
+  useAppStore.setState({
+    roots: [{ id: 'r1', path: 'C:/Photos', alias: '照片', addedAt: 1 }],
+    selectedRootId: 'r1',
+    selectedDir: '',
+    tree: [],
+    imagesByDir: new Map([[rootKey('r1', ''), NAMES.map(makeImage)]]),
+    scannedRoots: new Set(['r1']),
+    tagCache: new Map(),
+    selectedImages: new Set(),
+    focusedAbsPath: null,
+    selectionAnchorAbsPath: null,
+    preview: null,
+    nameQuery: '',
+    tagFilter: { tags: [], mode: 'AND' }
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe('网格键盘导航', () => {
+  it('键盘入口只有容器：容器可聚焦，子项不再是 tab stop', () => {
+    render(<ThumbnailGrid />);
+    const host = grid();
+    expect(host.tabIndex).toBe(0);
+    const card = document.querySelector('[aria-label^="打开图片预览："]') as HTMLElement;
+    expect(card.tabIndex, '子项仍是 tab stop 的话，Tab 要走几十张图').toBe(-1);
+  });
+
+  it('方向键只移动游标，不改变已选', () => {
+    render(<ThumbnailGrid />);
+    const host = grid();
+    fireEvent.keyDown(host, { key: 'ArrowRight' });
+    expect(state().focusedAbsPath).toBe('C:\\Photos\\a.jpg');
+    expect(state().selectedImages.size, '方向键不许改选择').toBe(0);
+
+    fireEvent.keyDown(host, { key: 'ArrowRight' });
+    expect(state().focusedAbsPath).toBe('C:\\Photos\\b.jpg');
+    expect(state().selectedImages.size).toBe(0);
+  });
+
+  it('↑ / ↓ 按整行移动（5 列时 ↓ = +5）', () => {
+    render(<ThumbnailGrid />);
+    const host = grid();
+    fireEvent.keyDown(host, { key: 'ArrowDown' });
+    expect(state().focusedAbsPath).toBe('C:\\Photos\\a.jpg');
+    fireEvent.keyDown(host, { key: 'ArrowDown' });
+    expect(state().focusedAbsPath).toBe('C:\\Photos\\f.jpg');
+    fireEvent.keyDown(host, { key: 'ArrowUp' });
+    expect(state().focusedAbsPath).toBe('C:\\Photos\\a.jpg');
+  });
+
+  it('Shift + 方向从锚点扩展多选，且锚点不随后续移动漂移', () => {
+    render(<ThumbnailGrid />);
+    const host = grid();
+    // 先把游标落到 b（无 Shift 的落点成为锚点）
+    fireEvent.keyDown(host, { key: 'ArrowRight' });
+    fireEvent.keyDown(host, { key: 'ArrowRight' });
+    expect(state().focusedAbsPath).toBe('C:\\Photos\\b.jpg');
+
+    // b 为锚点，Shift+→ 扩到 c → 选中 b、c
+    fireEvent.keyDown(host, { key: 'ArrowRight', shiftKey: true });
+    expect(state().focusedAbsPath).toBe('C:\\Photos\\c.jpg');
+    expect([...state().selectedImages].sort()).toEqual(['id-b.jpg', 'id-c.jpg']);
+
+    // 再 Shift+→ 扩到 d，锚点仍是 b → 选中 b、c、d（不是只有 c、d）
+    fireEvent.keyDown(host, { key: 'ArrowRight', shiftKey: true });
+    expect([...state().selectedImages].sort()).toEqual(['id-b.jpg', 'id-c.jpg', 'id-d.jpg']);
+  });
+
+  it('Ctrl + A 全选当前筛选结果', () => {
+    render(<ThumbnailGrid />);
+    fireEvent.keyDown(grid(), { key: 'a', ctrlKey: true });
+    expect(state().selectedImages.size).toBe(NAMES.length);
+    expect(state().focusedAbsPath).toBe('C:\\Photos\\a.jpg');
+  });
+
+  it('Ctrl + A 只选筛出来的那些，不会把整目录都选上', () => {
+    useAppStore.setState({ nameQuery: 'a.jpg' });
+    render(<ThumbnailGrid />);
+    fireEvent.keyDown(grid(), { key: 'a', ctrlKey: true });
+    expect([...state().selectedImages]).toEqual(['id-a.jpg']);
+  });
+
+  it('Enter 打开游标那张的预览', () => {
+    render(<ThumbnailGrid />);
+    const host = grid();
+    fireEvent.keyDown(host, { key: 'ArrowRight' });
+    fireEvent.keyDown(host, { key: 'ArrowRight' });
+    fireEvent.keyDown(host, { key: 'Enter' });
+    expect(state().preview?.image.id).toBe('id-b.jpg');
+  });
+
+  it('Esc 清空多选', () => {
+    render(<ThumbnailGrid />);
+    const host = grid();
+    fireEvent.keyDown(host, { key: 'a', ctrlKey: true });
+    expect(state().selectedImages.size).toBeGreaterThan(0);
+    fireEvent.keyDown(host, { key: 'Escape' });
+    expect(state().selectedImages.size).toBe(0);
+  });
+});

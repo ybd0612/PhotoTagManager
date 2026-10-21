@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Box,
   Button,
@@ -18,9 +18,11 @@ import FolderOpenIcon from '@mui/icons-material/FolderOpen';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import { call, getApi, toFileUrl } from '../api';
 import { useTrashImages } from '../hooks/useTrashImages';
+import { useRenameImage } from '../hooks/useRenameImage';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import { useAppStore } from '../store/useAppStore';
+import { isEditableTarget } from '../utils/keyboard';
 import { ExifInfoPanel } from './ExifInfoPanel';
 import { overlay, px, tokens } from '../theme/tokens';
 import type { ImageInfo } from '../../shared/types';
@@ -34,12 +36,14 @@ export function PreviewOverlay(): JSX.Element | null {
   const exifPanelExpanded = useAppStore((s) => s.exifPanelExpanded);
   const toggleExifPanel = useAppStore((s) => s.toggleExifPanel);
   const closePreview = useAppStore((s) => s.closePreview);
+  const requestGridFocus = useAppStore((s) => s.requestGridFocus);
   const previewStep = useAppStore((s) => s.previewStep);
   const setTagsForPath = useAppStore((s) => s.setTagsForPath);
   const setSnackbar = useAppStore((s) => s.setSnackbar);
 
   const [imageMenu, setImageMenu] = useState<{ x: number; y: number } | null>(null);
   const { askTrash, dialog: trashDialog } = useTrashImages();
+  const { askRename, dialog: renameDialog } = useRenameImage();
   const [info, setInfo] = useState<ImageInfo | null>(null);
   const [infoLoading, setInfoLoading] = useState(false);
   const [infoError, setInfoError] = useState(false);
@@ -153,21 +157,45 @@ export function PreviewOverlay(): JSX.Element | null {
     if (preview) dialogRef.current?.focus();
   }, [preview?.image.absPath]);
 
-  // 键盘：←/→ 翻页、Esc 关闭、Ctrl+C 复制当前文件
+  /**
+   * 关闭预览时把焦点送回网格。之前 closePreview 只清 store，焦点落在 body 上，
+   * 键盘用户关掉大图后按方向键没有任何反应——键盘链就断在这里。
+   */
+  const handleClose = useCallback((): void => {
+    closePreview();
+    requestGridFocus();
+  }, [closePreview, requestGridFocus]);
+
+  // 键盘：←/→ 翻页、Esc 关闭、Ctrl+C 复制当前文件、F2 重命名
   useEffect(() => {
     if (!preview) return;
+    /**
+     * 预览里还会叠一层 MUI Dialog（重命名框、回收站确认、设置）。
+     * 那些框打开时 Esc / F2 归它们，不许再穿透到预览：否则在重命名输入框里按 Esc
+     * 会把对话框和背后的大图一起关掉，用户输的东西直接没了。
+     */
+    const dialogOverPreviewOpen = (): boolean => document.querySelector('.MuiDialog-root') !== null;
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') closePreview();
-      else if (e.key === 'ArrowLeft') previewStep(-1);
-      else if (e.key === 'ArrowRight') previewStep(1);
-      else if (e.ctrlKey && (e.key === 'c' || e.key === 'C')) {
+      // 标签输入框里按 ←/→ 是移光标，不许被抢去翻页（这是修复：之前会把光标吞掉）
+      const editable = isEditableTarget(e.target);
+      const nestedDialog = dialogOverPreviewOpen();
+      if (e.key === 'Escape') {
+        if (!nestedDialog) handleClose();
+      } else if (!editable && e.key === 'F2') {
+        // 详情里的重命名：与网格共用同一个框，改完标题与缩略图一起换
+        if (nestedDialog) return;
+        e.preventDefault();
+        askRename(preview.image);
+      } else if (!editable && e.key === 'ArrowLeft') previewStep(-1);
+      else if (!editable && e.key === 'ArrowRight') previewStep(1);
+      else if (!editable && e.ctrlKey && (e.key === 'c' || e.key === 'C')) {
         e.preventDefault();
         void copyFileToClipboard(preview.image.absPath);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [preview, closePreview, previewStep]);
+  }, [preview, handleClose, previewStep, askRename]);
 
   if (!preview) return null;
 
@@ -269,7 +297,7 @@ export function PreviewOverlay(): JSX.Element | null {
             </IconButton>
           </Tooltip>
           <Tooltip title="关闭 (Esc)">
-            <IconButton aria-label="关闭预览" sx={{ color: 'white' }} onClick={closePreview}>
+            <IconButton aria-label="关闭预览" sx={{ color: 'white' }} onClick={handleClose}>
               <CloseIcon />
             </IconButton>
           </Tooltip>
@@ -307,7 +335,7 @@ export function PreviewOverlay(): JSX.Element | null {
             <Stack direction="row" spacing={1}>
               <Button color="inherit" variant="outlined" onClick={() => setImageError(false)}>重试</Button>
               <Button color="inherit" onClick={() => previewStep(1)}>跳过</Button>
-              <Button color="inherit" onClick={closePreview}>关闭</Button>
+              <Button color="inherit" onClick={handleClose}>关闭</Button>
             </Stack>
           </Stack>
         ) : (
@@ -355,6 +383,16 @@ export function PreviewOverlay(): JSX.Element | null {
         anchorPosition={imageMenu ? { top: imageMenu.y, left: imageMenu.x } : undefined}
       >
         <MenuItem
+          data-testid="preview-menu-rename"
+          onClick={() => {
+            const target = image;
+            setImageMenu(null);
+            askRename(target);
+          }}
+        >
+          重命名（F2）
+        </MenuItem>
+        <MenuItem
           data-testid="preview-menu-trash"
           onClick={() => {
             const target = image.absPath;
@@ -366,6 +404,7 @@ export function PreviewOverlay(): JSX.Element | null {
         </MenuItem>
       </Menu>
       {trashDialog}
+      {renameDialog}
       {/* 底栏下半：标签编辑（与上半同一块面板，不再各画一条分隔线） */}
       <Box className="shrink-0 px-4 pb-2.5 pt-1" sx={{ bgcolor: overlay.surfaceFaint }}>
         <Stack direction="row" spacing={1} alignItems="center" className="flex-wrap">

@@ -1,8 +1,11 @@
 import { app, clipboard, dialog, ipcMain, shell, type BrowserWindow } from 'electron';
 import { promises as fsp } from 'fs';
-import { dirname, join } from 'path';
+import { createHash } from 'crypto';
+import { basename, dirname, extname, join } from 'path';
 import type {
   IpcResult,
+  RenameFileRequest,
+  RenameFileResult,
   SortDir,
   SortKey,
   TagWriteRequest,
@@ -13,6 +16,7 @@ import type {
 } from '../shared/types';
 import { DEFAULT_UI_PREFS } from '../shared/types';
 import { isInsideRoot } from '../shared/pathGuard';
+import { stripKnownExt, validateFileStem } from '../shared/renameValidation';
 import type { ScanService } from './services/scanService';
 import type { XmpService } from './services/xmpService';
 import type { ThumbnailService } from './services/thumbnailService';
@@ -154,6 +158,63 @@ export function registerIpc(deps: IpcDeps): void {
       }
     }
     return { trashed, failed };
+  });
+
+  /**
+   * 重命名图片（网格与预览共用一条通道）。
+   * 三道闸：① 路径必须落在已添加的目录内（渲染层送来的路径一律不可信）；
+   * ② 只收文件名主体，扩展名沿用原文件——改了后缀不改内容，之后按后缀分流的逻辑全会错；
+   * ③ 目标已存在就拒绝，绝不覆盖。
+   */
+  handle('file:rename', async (req: RenameFileRequest): Promise<RenameFileResult> => {
+    const absPath = req?.absPath ?? '';
+    if (!absPath) throw new Error('absPath 不能为空');
+    const roots = (await deps.roots.list()).map((r) => r.path);
+    if (!isInsideRoot(absPath, roots)) throw new Error('不在任何已添加的目录内，已拒绝重命名');
+
+    const ext = extname(absPath);
+    const checked = validateFileStem(stripKnownExt(req?.newStem ?? '', ext), ext);
+    if (!checked.ok) throw new Error(checked.reason);
+
+    const dir = dirname(absPath);
+    const name = `${checked.value}${ext}`;
+    const target = join(dir, name);
+    const idOf = (p: string): string => createHash('sha1').update(p).digest('hex').slice(0, 16);
+
+    // 文件名（含大小写）一个字都没改：按成功返回，不碰磁盘
+    if (basename(absPath) === name) {
+      const stat = await fsp.stat(absPath);
+      return { id: idOf(absPath), absPath, name, ext, size: stat.size, mtimeMs: stat.mtimeMs };
+    }
+
+    /**
+     * 只改大小写（a.jpg → A.jpg）在 Windows 上是个坑：同一文件直接 rename 可能报 EPERM 或静默不生效。
+     * 而且这时候 access(target) 必然命中（本来就是自己），所以必须先认出这种情形再判"已存在"。
+     * 比较时把分隔符统一：渲染层送来的路径可能用 / 也可能用 \。
+     */
+    const samePath = (a: string, b: string): boolean =>
+      a.replace(/\\/g, '/').toLowerCase() === b.replace(/\\/g, '/').toLowerCase();
+    if (!samePath(target, absPath)) {
+      const exists = await fsp
+        .access(target)
+        .then(() => true)
+        .catch(() => false);
+      if (exists) throw new Error(`同名文件已存在：${name}`);
+      await fsp.rename(absPath, target);
+    } else {
+      const tmp = join(dir, `.ptm-rename-${Date.now()}-${Math.random().toString(36).slice(2, 8)}${ext}`);
+      await fsp.rename(absPath, tmp);
+      try {
+        await fsp.rename(tmp, target);
+      } catch (error) {
+        // 第二段失败就把文件挪回原名，别把它丢在一个临时名上
+        await fsp.rename(tmp, absPath).catch(() => undefined);
+        throw error;
+      }
+    }
+
+    const stat = await fsp.stat(target);
+    return { id: idOf(target), absPath: target, name, ext, size: stat.size, mtimeMs: stat.mtimeMs };
   });
 
   /**

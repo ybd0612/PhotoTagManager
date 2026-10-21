@@ -75,8 +75,10 @@ describe('G11 快捷键数据源', () => {
   it('只列真已实现的键位：? 在列，未实现的组合键一律不许出现', () => {
     const allKeys = SHORTCUTS.map((s) => s.keys).join(' ');
     expect(allKeys).toContain('?');
-    // M4 之前没有批量，Del/Delete 之类的键位压根没实现
-    for (const notImplemented of ['Del', 'Delete', 'Ctrl+A', 'Ctrl+S']) {
+    // Ctrl+A 已随网格键盘导航实现（全选当前筛选结果），不再是"没实现"名单里的人
+    expect(allKeys).toContain('Ctrl + A');
+    // Del/Delete/Ctrl+S 至今没实现，列出来就是骗人
+    for (const notImplemented of ['Del', 'Delete', 'Ctrl+S']) {
       expect(allKeys).not.toContain(notImplemented);
     }
   });
