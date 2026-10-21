@@ -56,6 +56,10 @@ export function PreviewOverlay(): JSX.Element | null {
   const offsetRef = useRef({ x: 0, y: 0 });
   const dragRef = useRef<{ startX: number; startY: number; ox: number; oy: number } | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
+  /** 标签输入框：按 T 直接把光标送进去，不用点底栏 */
+  const tagInputRef = useRef<HTMLInputElement>(null);
+  /** 预览是否刚被关掉（删除最后一张时会被动关闭，那时也要把焦点送回网格） */
+  const wasOpen = useRef(false);
 
   const setZoom = (z: number): void => {
     zoomRef.current = z;
@@ -166,6 +170,15 @@ export function PreviewOverlay(): JSX.Element | null {
     requestGridFocus();
   }, [closePreview, requestGridFocus]);
 
+  /**
+   * 被动关闭也要回焦：按 Delete 删掉最后一张时，removeImagesLocal 直接把 preview 置空，
+   * 这条路不走 handleClose，焦点会掉在 body 上。
+   */
+  useEffect(() => {
+    if (wasOpen.current && !preview) requestGridFocus();
+    wasOpen.current = !!preview;
+  }, [preview, requestGridFocus]);
+
   // 键盘：←/→ 翻页、Esc 关闭、Ctrl+C 复制当前文件、F2 重命名
   useEffect(() => {
     if (!preview) return;
@@ -186,6 +199,14 @@ export function PreviewOverlay(): JSX.Element | null {
         if (nestedDialog) return;
         e.preventDefault();
         askRename(preview.image);
+      } else if (!editable && !nestedDialog && !e.ctrlKey && !e.altKey && !e.metaKey && (e.key === 't' || e.key === 'T')) {
+        // T：光标直接进标签框，打完回车即可
+        e.preventDefault();
+        tagInputRef.current?.focus();
+      } else if (!editable && !nestedDialog && e.key === 'Delete') {
+        // Delete：当前这张进回收站（与网格里同一个确认框）
+        e.preventDefault();
+        askTrash([preview.image.absPath]);
       } else if (!editable && e.key === 'ArrowLeft') previewStep(-1);
       else if (!editable && e.key === 'ArrowRight') previewStep(1);
       else if (!editable && e.ctrlKey && (e.key === 'c' || e.key === 'C')) {
@@ -422,6 +443,7 @@ export function PreviewOverlay(): JSX.Element | null {
           ))}
           <TextField
             size="small"
+            inputRef={tagInputRef}
             placeholder="输入标签，回车添加"
             value={newTag}
             onChange={(e) => setNewTag(e.target.value)}

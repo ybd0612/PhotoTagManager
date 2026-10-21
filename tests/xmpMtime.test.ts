@@ -1,5 +1,6 @@
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
 import { mkdtemp, rm, copyFile, stat, utimes } from 'fs/promises';
+import { existsSync, readdirSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
@@ -15,7 +16,20 @@ import { join } from 'path';
  * 参数传对了不等于行为对（`Metaspace` 空格规则那次）。
  */
 
-const SRC_IMAGE = 'C:/Users/ybd06/Pictures/test/b1fb1fd99a312cc4faafcac2a6349860.jpg';
+/**
+ * 夹具是用户目录里的真实照片（exiftool 必须真文件才能验 mtime）。
+ * **不写死文件名**：用户完全可能在应用里把这张图改名——2026-10-21 就发生过
+ * （`…9860.jpg` 变成 `…98601.jpg`，两个 mtime 用例齐红，看着像代码回归）。
+ * 先找惯用名，找不到就取目录里第一张 jpg。
+ */
+const SRC_DIR = 'C:/Users/ybd06/Pictures/test';
+const SRC_IMAGE = ((): string => {
+  const preferred = join(SRC_DIR, 'b1fb1fd99a312cc4faafcac2a6349860.jpg');
+  if (existsSync(preferred)) return preferred;
+  const fallback = readdirSync(SRC_DIR).find((name) => /\.jpe?g$/i.test(name));
+  if (!fallback) throw new Error(`测试夹具缺失：${SRC_DIR} 下没有 jpg`);
+  return join(SRC_DIR, fallback);
+})();
 
 describe('XmpService 真实写入 · 修改时间保持', () => {
   let tempDir: string;

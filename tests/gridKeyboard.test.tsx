@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, fireEvent, cleanup } from '@testing-library/react';
+import { render, fireEvent, cleanup, screen, waitFor } from '@testing-library/react';
 import { ThumbnailGrid } from '../src/components/ThumbnailGrid';
 import { rootKey, useAppStore } from '../src/store/useAppStore';
 import type { ImageFile, PhotoTagApi } from '../shared/types';
@@ -24,13 +24,15 @@ class ImmediateResizeObserver {
 }
 
 const ok = <T,>(data: T) => Promise.resolve({ ok: true as const, data });
-const api = {
+const apiMock = {
   onThumbReady: vi.fn(() => () => undefined),
   getThumbnail: vi.fn(async () => ok(null)),
   readBulkTags: vi.fn(async () => ok([])),
   revealFileInExplorer: vi.fn(async () => ok(undefined)),
-  trashFiles: vi.fn(async () => ok({ trashed: [], failed: [] }))
-} as unknown as PhotoTagApi;
+  trashFiles: vi.fn(async () => ok({ trashed: [], failed: [] })),
+  copyFileToClipboard: vi.fn(async () => ok(undefined))
+};
+const api = apiMock as unknown as PhotoTagApi;
 
 function makeImage(name: string): ImageFile {
   return {
@@ -61,6 +63,8 @@ function state() {
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', ImmediateResizeObserver);
   vi.stubGlobal('api', api);
+  apiMock.trashFiles.mockClear();
+  apiMock.copyFileToClipboard.mockClear();
   useAppStore.setState({
     roots: [{ id: 'r1', path: 'C:/Photos', alias: '照片', addedAt: 1 }],
     selectedRootId: 'r1',
@@ -177,6 +181,32 @@ describe('网格键盘导航', () => {
     fireEvent.keyDown(host, { key: ' ' });
     fireEvent.keyDown(host, { key: 'ArrowRight' });
     expect([...state().selectedImages].sort()).toEqual(['id-a.jpg', 'id-b.jpg']);
+  });
+
+  it('Delete 打开回收站确认框，但确认之前一张都不动', () => {
+    render(<ThumbnailGrid />);
+    const host = grid();
+    fireEvent.keyDown(host, { key: 'ArrowRight' });
+    fireEvent.keyDown(host, { key: 'Delete' });
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(apiMock.trashFiles, '只是弹确认框，不该已经调删除').not.toHaveBeenCalled();
+  });
+
+  it('Ctrl+C 把游标那张复制到剪贴板', async () => {
+    render(<ThumbnailGrid />);
+    fireEvent.keyDown(grid(), { key: 'ArrowRight' });
+    fireEvent.keyDown(grid(), { key: 'c', ctrlKey: true });
+    await waitFor(() => expect(apiMock.copyFileToClipboard).toHaveBeenCalledWith('C:\\Photos\\a.jpg'));
+  });
+
+  it('多选后按 T 把焦点直接送进批量标签框', async () => {
+    render(<ThumbnailGrid />);
+    const host = grid();
+    fireEvent.keyDown(host, { key: 'ArrowRight' });
+    fireEvent.keyDown(host, { key: ' ' });
+    await waitFor(() => expect(document.getElementById('ptm-batch-tag-input')).toBeTruthy());
+    fireEvent.keyDown(host, { key: 't' });
+    expect(document.activeElement).toBe(document.getElementById('ptm-batch-tag-input'));
   });
 
   it('Esc 清空多选', () => {

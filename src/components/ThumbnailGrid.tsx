@@ -33,6 +33,9 @@ const GAP = 16;
 /** 单元格 DOM id：容器用 aria-activedescendant 指认游标（读屏跟着走） */
 const cellDomId = (index: number): string => `ptm-grid-cell-${index}`;
 
+/** 批量标签输入框的 id：多选后按 T 要跨组件把焦点送进去（id 在这里是契约） */
+const BATCH_TAG_INPUT_ID = 'ptm-batch-tag-input';
+
 /**
  * 容器与 window 兜底共用的最小事件形状：React 合成事件与原生 KeyboardEvent 都满足。
  * target 用来判断是不是在输入框里（isEditableTarget）。
@@ -344,6 +347,28 @@ export function ThumbnailGrid(): JSX.Element {
           askRename(filtered[focusedIndex]);
         }
         break;
+      case 'Delete': {
+        // 移到回收站：多选口径与右键菜单完全一致（游标在选中集里就整批）
+        if (focusedIndex < 0) break;
+        event.preventDefault();
+        askTrash(pathsFor(filtered[focusedIndex]));
+        break;
+      }
+      case 'c':
+      case 'C':
+        if (event.ctrlKey && !event.altKey && !event.metaKey && focusedIndex >= 0) {
+          event.preventDefault();
+          void copyImageFile(filtered[focusedIndex].absPath);
+        }
+        break;
+      case 't':
+      case 'T':
+        // 多选后直接进批量标签框：不用再去点那条工具行
+        if (event.ctrlKey || event.altKey || event.metaKey) break;
+        if (useAppStore.getState().selectedImages.size === 0) break;
+        event.preventDefault();
+        document.getElementById(BATCH_TAG_INPUT_ID)?.focus();
+        break;
       case 'Escape':
         if (useAppStore.getState().selectedImages.size > 0) {
           event.preventDefault();
@@ -392,10 +417,13 @@ export function ThumbnailGrid(): JSX.Element {
       if (document.querySelector('.MuiDialog-root')) return;
 
       const ctrlA = e.ctrlKey && !e.altKey && !e.metaKey && (e.key === 'a' || e.key === 'A');
+      const ctrlC = e.ctrlKey && !e.altKey && !e.metaKey && (e.key === 'c' || e.key === 'C');
       const isNav = NAV_KEYS.has(e.key);
       const isEnterOrSpace = e.key === 'Enter' || e.key === ' ';
       const isF2 = e.key === 'F2';
-      if (!isNav && !ctrlA && !isEnterOrSpace && !isF2) return;
+      const isDelete = e.key === 'Delete';
+      const isT = !e.ctrlKey && !e.altKey && !e.metaKey && (e.key === 't' || e.key === 'T');
+      if (!isNav && !ctrlA && !ctrlC && !isDelete && !isT && !isEnterOrSpace && !isF2) return;
 
       // 焦点在按钮/链接/菜单项上时，Enter、空格、F2 归控件自己：
       // 否则「点过设置按钮再按 Enter」会变成打开预览，按钮反而没反应
@@ -502,6 +530,17 @@ export function ThumbnailGrid(): JSX.Element {
       await call(getApi().revealFileInExplorer(image.absPath));
     } catch (error) {
       useAppStore.getState().setSnackbar(`在资源管理器中打开失败：${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+
+  /** Ctrl+C：复制文件到剪贴板（资源管理器可直接粘贴），与预览里那条是同一个 IPC 通道 */
+  const copyImageFile = async (absPath: string): Promise<void> => {
+    const state = useAppStore.getState();
+    try {
+      await call(getApi().copyFileToClipboard(absPath));
+      state.setSnackbar('已复制文件，可在资源管理器中粘贴');
+    } catch {
+      state.setSnackbar('复制文件失败');
     }
   };
 
@@ -787,6 +826,8 @@ function BatchTagBar({ selectedIds }: BatchTagBarProps): JSX.Element {
     >
       <TextField
         size="small"
+        // 走 inputProps 而不是 id：MUI 的 id 只落到 FormControl 上，不会挂到原生 input
+        inputProps={{ id: BATCH_TAG_INPUT_ID }}
         placeholder="输入标签，回车批量添加"
         value={tag}
         onChange={(e) => setTag(e.target.value)}

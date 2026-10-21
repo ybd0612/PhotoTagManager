@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Box,
   Button,
@@ -53,8 +53,19 @@ export function TagFilterBar(): JSX.Element {
   const setSort = useAppStore((s) => s.setSort);
   const thumbSize = useAppStore((s) => s.thumbSize);
   const setThumbSize = useAppStore((s) => s.setThumbSize);
+  const nameQueryFocusTick = useAppStore((s) => s.nameQueryFocusTick);
 
   const [anchor, setAnchor] = useState<null | HTMLElement>(null);
+  const nameInputRef = useRef<HTMLInputElement>(null);
+
+  /** Ctrl+F 的落点：聚焦并全选，直接打字就是新查询（与重命名框同一套手感） */
+  useEffect(() => {
+    if (nameQueryFocusTick === 0) return;
+    const input = nameInputRef.current;
+    if (!input) return;
+    input.focus();
+    input.select();
+  }, [nameQueryFocusTick]);
 
   /** 当前上下文（选中根 + 选中目录递归子树）内图片的标签计数 */
   const contextTagCounts = useMemo(() => {
@@ -105,8 +116,16 @@ export function TagFilterBar(): JSX.Element {
         <Stack direction="row" alignItems="center" spacing={1} className="flex-wrap">
           <TextField
             size="small"
+            inputRef={nameInputRef}
             value={nameQuery}
             onChange={(e) => setNameQuery(e.target.value)}
+            onKeyDown={(e) => {
+              // Esc 清空而不是把这一行字留在那儿：Ctrl+F 进来 → 打几个字 → Esc 退出的闭环
+              if (e.key === 'Escape' && nameQuery) {
+                e.preventDefault();
+                setNameQuery('');
+              }
+            }}
             placeholder="搜索文件名"
             aria-label="搜索文件名"
             sx={{ width: 220 }}

@@ -75,12 +75,11 @@ describe('G11 快捷键数据源', () => {
   it('只列真已实现的键位：? 在列，未实现的组合键一律不许出现', () => {
     const allKeys = SHORTCUTS.map((s) => s.keys).join(' ');
     expect(allKeys).toContain('?');
-    // Ctrl+A 已随网格键盘导航实现（全选当前筛选结果），不再是"没实现"名单里的人
+    // Ctrl+A / Delete 已随键盘导航实现，不再是"没实现"名单里的人
     expect(allKeys).toContain('Ctrl + A');
-    // Del/Delete/Ctrl+S 至今没实现，列出来就是骗人
-    for (const notImplemented of ['Del', 'Delete', 'Ctrl+S']) {
-      expect(allKeys).not.toContain(notImplemented);
-    }
+    expect(allKeys).toContain('Delete');
+    // Ctrl+S（保存）至今没实现，列出来就是骗人
+    expect(allKeys).not.toContain('Ctrl+S');
   });
 });
 
@@ -122,5 +121,18 @@ describe('G11 全局 ? 唤出快捷键', () => {
     const box = screen.getByPlaceholderText('搜索文件名');
     fireEvent.keyDown(box, { key: '?', shiftKey: true });
     expect(screen.queryByTestId('shortcut-list')).toBeNull();
+  });
+
+  it('Ctrl+F 把焦点送进文件名搜索框（在哪儿按都行）', async () => {
+    const { AppLayout } = await import('../src/components/AppLayout');
+    useAppStore.setState({
+      roots: [{ id: 'r1', path: 'C:/P', alias: 'P', addedAt: 1 }],
+      selectedRootId: 'r1',
+      selectedDir: '',
+      nameQuery: ''
+    } as never);
+    render(<AppLayout />);
+    fireEvent.keyDown(window, { key: 'f', ctrlKey: true });
+    expect(document.activeElement).toBe(screen.getByPlaceholderText('搜索文件名'));
   });
 });

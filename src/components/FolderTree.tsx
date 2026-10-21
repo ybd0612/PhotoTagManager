@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Box, Chip, Divider, IconButton, ListSubheader, Menu, MenuItem, Stack, Tooltip, Typography } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
@@ -54,6 +54,8 @@ export function FolderTree({ rootActions }: { rootActions: RootActions }): JSX.E
   const [dropHint, setDropHint] = useState<{ rootId: string; position: DropPosition } | null>(null);
 
   const rootById = useMemo(() => new Map(roots.map((root) => [root.id, root])), [roots]);
+  /** 行 DOM 索引：键盘移动后要把焦点挂到新行上（树的 key 里含 \u0000，不适合走选择器） */
+  const rowEls = useRef(new Map<string, HTMLElement>());
 
   /** 根目录直属图片不属于任何子目录节点，得单独按根数一遍给根行计数 */
   const rootDirectCounts = useMemo(() => {
@@ -92,21 +94,54 @@ export function FolderTree({ rootActions }: { rootActions: RootActions }): JSX.E
     setExpanded((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
-  const handleSelectRow = async (row: TreeRow): Promise<void> => {
+  /**
+   * 选中一行。
+   * keepFocus = 键盘 ↑↓ 换目录：焦点留在树里，才能一路 ↑↓ 往下扫；
+   * 鼠标点击 / Enter 选中则把焦点送回网格（选目录的语义就是「我要看这批图」）。
+   */
+  const handleSelectRow = async (row: TreeRow, opts?: { keepFocus?: boolean }): Promise<void> => {
     const root = rootById.get(row.rootId);
     if (!root) return;
     if (row.isRoot) {
       // 已选中的根再点一次 = 回到根本身；换根交给 selectRoot（含懒扫描）
       if (row.rootId === selectedRootId) selectDir('');
       else await rootActions.selectRoot(root);
-      // 选目录的语义就是「我要看这批图」：焦点跟着内容走。留在树行上的话，
-      // 网格的方向键没人接，用户得先点一张图再退出来才恢复（2026-10-21 实测卡点）
-      useAppStore.getState().requestGridFocus();
+      if (!opts?.keepFocus) useAppStore.getState().requestGridFocus();
       return;
     }
     if (row.rootId !== selectedRootId) await rootActions.selectRoot(root);
     selectDir(row.relPath);
-    useAppStore.getState().requestGridFocus();
+    if (!opts?.keepFocus) useAppStore.getState().requestGridFocus();
+  };
+
+  /**
+   * 树内方向键：↑↓ 换目录、Home/End 到首尾，焦点跟着走。
+   * 行自己的 onKeyDown 先处理 Enter 与 ←/→（展开折叠），那些会 preventDefault，
+   * 所以这里只看还没被处理过的 ↑↓ / Home / End。
+   */
+  const handleTreeKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
+    if (event.defaultPrevented) return;
+    const { key } = event;
+    if (key !== 'ArrowDown' && key !== 'ArrowUp' && key !== 'Home' && key !== 'End') return;
+    if (rows.length === 0) return;
+    event.preventDefault();
+
+    const current = rows.findIndex((row) => row.selected);
+    const base = current < 0 ? 0 : current;
+    const index =
+      key === 'Home'
+        ? 0
+        : key === 'End'
+          ? rows.length - 1
+          : Math.max(0, Math.min(rows.length - 1, base + (key === 'ArrowDown' ? 1 : -1)));
+    const next = rows[index];
+    if (!next) return;
+
+    // 换根时树会重建，等这一次更新落盘再把焦点挂到新行上
+    void (async () => {
+      await handleSelectRow(next, { keepFocus: true });
+      requestAnimationFrame(() => rowEls.current.get(next.key)?.focus());
+    })();
   };
 
   const handleHide = async (rootId: string, relPath: string): Promise<void> => {
@@ -301,7 +336,12 @@ export function FolderTree({ rootActions }: { rootActions: RootActions }): JSX.E
         <Box sx={{ width: 20, height: '1px', borderRadius: 0, bgcolor: 'var(--ptm-hairline)' }} />
       </Box>
 
-      <Box className="min-h-0 flex-1 overflow-auto py-1" role="tree" aria-label="图库目录树">
+      <Box
+        className="min-h-0 flex-1 overflow-auto py-1"
+        role="tree"
+        aria-label="图库目录树"
+        onKeyDown={handleTreeKeyDown}
+      >
         {rows.length === 0 && (
           <Typography variant="body2" color="text.secondary" className="px-3 py-2">
             还没有目录，点上方「添加目录」
@@ -334,6 +374,10 @@ export function FolderTree({ rootActions }: { rootActions: RootActions }): JSX.E
             onDragLeave={handleDragLeave(row)}
             onDrop={handleDrop(row)}
             onDragEnd={handleDragEnd}
+            registerRef={(el) => {
+              if (el) rowEls.current.set(row.key, el);
+              else rowEls.current.delete(row.key);
+            }}
           />
         ))}
       </Box>
@@ -419,6 +463,8 @@ interface TreeRowItemProps {
   onDragLeave: () => void;
   onDrop: (e: React.DragEvent<HTMLElement>) => void;
   onDragEnd: () => void;
+  /** 把行元素登记给父组件的 DOM 索引（键盘 ↑↓ 移动后要把焦点挂过去） */
+  registerRef?: (el: HTMLElement | null) => void;
 }
 
 /** 树里的一行：根行显示别名 + 扫描状态 + 改名/删除，目录行只有名字与计数 */
@@ -437,7 +483,8 @@ function TreeRowItem({
   onDragOver,
   onDragLeave,
   onDrop,
-  onDragEnd
+  onDragEnd,
+  registerRef
 }: TreeRowItemProps): JSX.Element {
   const ariaLabel = row.isRoot
     ? scanned
@@ -446,6 +493,7 @@ function TreeRowItem({
     : `${row.name}，${row.totalCount} 张图片`;
   return (
     <Box
+      ref={registerRef}
       className="ptm-tree-row group relative flex cursor-pointer items-center gap-1 rounded-md py-1 pr-1.5"
       style={{ paddingLeft: 6 + row.depth * 14, opacity: dragging ? 0.4 : 1 }}
       role="treeitem"

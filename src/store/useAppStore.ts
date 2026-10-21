@@ -76,6 +76,8 @@ interface AppState {
   selectionAnchorAbsPath: string | null;
   /** 焦点回位请求计数：预览/对话框关闭后由网格自己 focus 并滚到游标 */
   gridFocusTick: number;
+  /** 聚焦文件名搜索框的请求计数（Ctrl+F）；与 gridFocusTick 同一套做法 */
+  nameQueryFocusTick: number;
   /** 文件名搜索串（批次1）：只过滤当前目录视图，不动扫描数据 */
   nameQuery: string;
   /** 视图偏好：排序、缩略图档位与扫描完成提示，启动时从 settings.json 读回 */
@@ -138,6 +140,8 @@ interface AppState {
   setSelectionAnchor(absPath: string | null): void;
   /** 请求把焦点送回网格并滚到游标（预览、重命名框关闭后调用） */
   requestGridFocus(): void;
+  /** 请求聚焦文件名搜索框（Ctrl+F） */
+  requestNameQueryFocus(): void;
   /** 文件已被移到回收站：把内存里的账目对齐（列表 / 目录计数 / 选中 / 标签 / 预览） */
   removeImagesLocal(absPaths: string[]): void;
   /**
@@ -253,6 +257,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   focusedAbsPath: null,
   selectionAnchorAbsPath: null,
   gridFocusTick: 0,
+  nameQueryFocusTick: 0,
   nameQuery: '',
   sortKey: DEFAULT_UI_PREFS.sortKey,
   sortDir: DEFAULT_UI_PREFS.sortDir,
@@ -610,6 +615,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   setSelectionAnchor: (selectionAnchorAbsPath) => set({ selectionAnchorAbsPath }),
 
   requestGridFocus: () => set({ gridFocusTick: get().gridFocusTick + 1 }),
+
+  requestNameQueryFocus: () => set({ nameQueryFocusTick: get().nameQueryFocusTick + 1 }),
 
   // ---- 标签筛选 ----
   toggleFilterTag: (tag) => {

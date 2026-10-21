@@ -1,5 +1,6 @@
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
 import { mkdtemp, rm, copyFile, stat, utimes } from 'fs/promises';
+import { existsSync, readdirSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
@@ -14,7 +15,15 @@ import { join } from 'path';
  * 证明不了「mtime 真的没变」（SigLIP 那次 `Metaspace` 教训）。
  */
 
-const SRC_IMAGE = 'C:/Users/ybd06/Pictures/test/b1fb1fd99a312cc4faafcac2a6349860.jpg';
+/** 夹具不写死文件名：用户可能在应用里把它改名（2026-10-21 就发生过），先找惯用名再退到第一张 jpg */
+const SRC_DIR = 'C:/Users/ybd06/Pictures/test';
+const SRC_IMAGE = ((): string => {
+  const preferred = join(SRC_DIR, 'b1fb1fd99a312cc4faafcac2a6349860.jpg');
+  if (existsSync(preferred)) return preferred;
+  const fallback = readdirSync(SRC_DIR).find((name) => /\.jpe?g$/i.test(name));
+  if (!fallback) throw new Error(`测试夹具缺失：${SRC_DIR} 下没有 jpg`);
+  return join(SRC_DIR, fallback);
+})();
 
 /** 容忍 1 秒误差：有些文件系统的时间戳精度只到秒 */
 const mtimeKept = (a: number, b: number) => Math.abs(a - b) < 2000;
