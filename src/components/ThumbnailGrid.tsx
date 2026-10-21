@@ -9,7 +9,7 @@ import { useTrashImages } from '../hooks/useTrashImages';
 import { useRenameImage } from '../hooks/useRenameImage';
 import { call, getApi, toFileUrl } from '../api';
 import { collectDirAndDescendants } from '../utils/folders';
-import { isEditableTarget, isPlainCtrl } from '../utils/keyboard';
+import { isEditableTarget } from '../utils/keyboard';
 import { matchName, ROW_RATIO, sortImages, THUMB_SIZES } from '../utils/viewFilters';
 import { overlay, tokens } from '../theme/tokens';
 import type { ImageFile } from '../../shared/types';
@@ -32,6 +32,15 @@ const GAP = 16;
 
 /** 单元格 DOM id：容器用 aria-activedescendant 指认游标（读屏跟着走） */
 const cellDomId = (index: number): string => `ptm-grid-cell-${index}`;
+
+/**
+ * 容器与 window 兜底共用的最小事件形状：React 合成事件与原生 KeyboardEvent 都满足。
+ * target 用来判断是不是在输入框里（isEditableTarget）。
+ */
+type GridKeyEvent = Pick<
+  KeyboardEvent,
+  'key' | 'shiftKey' | 'ctrlKey' | 'altKey' | 'metaKey' | 'preventDefault'
+> & { target?: EventTarget | null };
 
 const PLACEHOLDER = `data:image/svg+xml;utf8,${encodeURIComponent(
   `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="140"><rect width="100%" height="100%" fill="#f1f3f6"/><text x="50%" y="50%" fill="#8a929e" font-size="13" text-anchor="middle" dominant-baseline="middle">加载中…</text></svg>`
@@ -262,11 +271,12 @@ export function ThumbnailGrid(): JSX.Element {
   }, [filtered, focusedIndex, scrollToIndex]);
 
   /**
-   * 网格键盘统一入口：挂在容器上（不是 window）。
-   * 预览打开时焦点在预览里，所以 ←/→ 天然归预览翻页，两层不会抢键。
+   * 键盘逻辑本体。容器 onKeyDown 与 window 兜底共用一个实现：
+   * 前者管「焦点已经在网格里」，后者管「焦点被点到了别处」。
+   * 参数只要最小事件形状，React 合成事件与原生 KeyboardEvent 都能直接喂进来。
    */
-  const handleGridKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
-    if (isEditableTarget(event.target)) return;
+  const handleGridKey = (event: GridKeyEvent): void => {
+    if (isEditableTarget(event.target ?? null)) return;
     const extend = event.shiftKey;
     switch (event.key) {
       case 'ArrowLeft':
@@ -311,7 +321,7 @@ export function ThumbnailGrid(): JSX.Element {
         break;
       case 'a':
       case 'A':
-        if (isPlainCtrl(event.nativeEvent)) {
+        if (event.ctrlKey && !event.altKey && !event.metaKey) {
           event.preventDefault();
           selectAllVisible();
         }
@@ -348,6 +358,54 @@ export function ThumbnailGrid(): JSX.Element {
         break;
     }
   };
+
+  // 兜底监听只挂一次，逻辑本体每次渲染都会重建，用 ref 取最新那份
+  const handleGridKeyRef = useRef(handleGridKey);
+  handleGridKeyRef.current = handleGridKey;
+
+  /**
+   * window 级兜底（2026-10-21 用户第二次反馈「点一下之后方向键失效」）。
+   *
+   * 焦点可能被点到树行、状态栏、卡片以外的地方，容器的 onKeyDown 就收不到。
+   * 这里接管网格语义键，但有四道闸不许越界：
+   * ① 输入框/文本域里的按键归它们自己；② 预览开着时归预览（←/→ 是翻页）；
+   * ③ 有 MUI 对话框压着时归对话框；④ 容器已经处理过的（defaultPrevented）直接跳过，
+   * 否则一次按键会走两步（游标跳两格）。
+   */
+  useEffect(() => {
+    const NAV_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']);
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.defaultPrevented) return;
+      if (isEditableTarget(e.target)) return;
+      if (useAppStore.getState().preview) return;
+      if (document.querySelector('.MuiDialog-root')) return;
+
+      const ctrlA = e.ctrlKey && !e.altKey && !e.metaKey && (e.key === 'a' || e.key === 'A');
+      const isNav = NAV_KEYS.has(e.key);
+      const isEnterOrSpace = e.key === 'Enter' || e.key === ' ';
+      const isF2 = e.key === 'F2';
+      if (!isNav && !ctrlA && !isEnterOrSpace && !isF2) return;
+
+      // 焦点在按钮/链接/菜单项上时，Enter、空格、F2 归控件自己：
+      // 否则「点过设置按钮再按 Enter」会变成打开预览，按钮反而没反应
+      const target = e.target as HTMLElement | null;
+      const onControl = !!target?.closest?.('button, a, [role="button"], [role="menuitem"]');
+      if (onControl && (isEnterOrSpace || isF2)) return;
+
+      gridHostRef.current?.focus({ preventScroll: true });
+      handleGridKeyRef.current({
+        key: e.key,
+        shiftKey: e.shiftKey,
+        ctrlKey: e.ctrlKey,
+        altKey: e.altKey,
+        metaKey: e.metaKey,
+        target: e.target,
+        preventDefault: () => e.preventDefault()
+      });
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   /** 容器拿到焦点时还没有游标（Tab 进来 / 关掉预览回来），把游标落到第一张 */
   const handleGridFocus = (event: React.FocusEvent<HTMLDivElement>): void => {
@@ -603,7 +661,7 @@ export function ThumbnailGrid(): JSX.Element {
         role="grid"
         aria-label="图片网格"
         aria-activedescendant={focusedIndex >= 0 ? cellDomId(focusedIndex) : undefined}
-        onKeyDown={handleGridKeyDown}
+        onKeyDown={(e) => handleGridKey(e)}
         onFocus={handleGridFocus}
         onMouseDown={() => gridHostRef.current?.focus({ preventScroll: true })}
       >

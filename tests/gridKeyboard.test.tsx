@@ -178,3 +178,46 @@ describe('网格键盘导航', () => {
     expect(state().focusedAbsPath).toBe('C:\\Photos\\b.jpg');
   });
 });
+
+/**
+ * window 级兜底：焦点被点到网格以外（状态栏、树行、空白）时，方向键仍要能选图。
+ * 这条是用户第二次反馈「还是不行」之后加的——容器 onKeyDown 在焦点不在网格时根本收不到事件。
+ */
+describe('网格键盘兜底（焦点不在网格里）', () => {
+  it('焦点落在 body 上时，方向键仍能驱动网格并把焦点收回容器', () => {
+    render(<ThumbnailGrid />);
+    const host = grid();
+    fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+    expect(state().focusedAbsPath).toBe('C:\\Photos\\a.jpg');
+    expect(document.activeElement).toBe(host);
+  });
+
+  it('焦点在输入框里时不许抢：方向键归输入框', () => {
+    render(<ThumbnailGrid />);
+    const input = document.createElement('input');
+    document.body.appendChild(input);
+    input.focus();
+    fireEvent.keyDown(input, { key: 'ArrowRight' });
+    expect(state().focusedAbsPath).toBeNull();
+    input.remove();
+  });
+
+  it('预览开着时不许抢：←/→ 归预览翻页', () => {
+    render(<ThumbnailGrid />);
+    const image = makeImage('a.jpg');
+    useAppStore.setState({ preview: { image, index: 0, list: [image] } });
+    fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+    expect(state().preview?.index).toBe(0);
+    useAppStore.setState({ preview: null });
+  });
+
+  it('焦点在按钮上时，Enter 归按钮自己（不许变成打开预览）', () => {
+    render(<ThumbnailGrid />);
+    const button = document.createElement('button');
+    document.body.appendChild(button);
+    button.focus();
+    fireEvent.keyDown(button, { key: 'Enter' });
+    expect(state().preview).toBeNull();
+    button.remove();
+  });
+});
