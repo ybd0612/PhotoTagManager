@@ -90,6 +90,17 @@ body {
   border-radius: inherit;
 }
 
+/*
+ * 网格容器是键盘焦点宿主，但它自己**不该戴上面那个环**：
+ * 容器的尺寸是整片图片区，一环就是一大圈蓝框，用户 2026-10-21 明确要求去掉。
+ * 「焦点在网格里」这件事由游标那张图的外环表达，比整片区域套框精确得多。
+ * 特异性 0,2,0 压过 :focus-visible 的 0,1,0，不依赖样式注入顺序。
+ */
+.ptm-grid-host:focus,
+.ptm-grid-host:focus-visible {
+  outline: none;
+}
+
 /* 通栏里的第一行：左栏标题与右侧标签行都用它，保证两行等高 */
 .ptm-band-row {
   min-height: var(--ptm-band-row-height);

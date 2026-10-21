@@ -42,8 +42,21 @@ describe('树行操作图标的显示机制', () => {
   });
 });
 
-describe('顶栏高度两处必须同值', () => {
-  const css = read('src', 'styles', 'index.css');
+/**
+ * 网格容器是键盘焦点宿主，但它不该戴全站那个 :focus-visible 环——
+ * 容器的尺寸是整片图片区，一环就是一大圈蓝框（2026-10-21 用户明确要求去掉）。
+ * 「焦点在哪」由游标那张图的外环表达。
+ */
+describe('网格容器不戴全站焦点环', () => {
+  it('index.css 里有 .ptm-grid-host 的 outline:none，且组件真的用了这个类', () => {
+    const css = read('src', 'styles', 'index.css');
+    expect(css).toMatch(/\.ptm-grid-host:focus-visible\s*\{[^}]*outline:\s*none/);
+    const gridSrc = read('src', 'components', 'ThumbnailGrid.tsx');
+    expect(gridSrc, '类名没挂上，样式就是死代码').toContain('ptm-grid-host');
+  });
+});
+
+describe('顶栏高度两处必须同值', () => {  const css = read('src', 'styles', 'index.css');
   const layout = read('src', 'components', 'AppLayout.tsx');
 
   it('--ptm-header-height 是 44px（自绘窗口控件的高度由它派生）', () => {

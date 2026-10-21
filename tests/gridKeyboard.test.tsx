@@ -156,6 +156,29 @@ describe('网格键盘导航', () => {
     expect(state().preview?.image.id).toBe('id-b.jpg');
   });
 
+  it('空格只切换当前游标的选中，不打开预览', () => {
+    render(<ThumbnailGrid />);
+    const host = grid();
+    fireEvent.keyDown(host, { key: 'ArrowRight' }); // 游标落在 a
+    fireEvent.keyDown(host, { key: ' ' });
+    expect(state().preview, '空格不该开预览').toBeNull();
+    expect([...state().selectedImages]).toEqual(['id-a.jpg']);
+    // 再按一次 = 反选
+    fireEvent.keyDown(host, { key: ' ' });
+    expect(state().selectedImages.size).toBe(0);
+  });
+
+  it('方向键移动 + 空格勾选 = 多选，且移动不会清掉已勾的', () => {
+    render(<ThumbnailGrid />);
+    const host = grid();
+    fireEvent.keyDown(host, { key: 'ArrowRight' });
+    fireEvent.keyDown(host, { key: ' ' });
+    fireEvent.keyDown(host, { key: 'ArrowRight' });
+    fireEvent.keyDown(host, { key: ' ' });
+    fireEvent.keyDown(host, { key: 'ArrowRight' });
+    expect([...state().selectedImages].sort()).toEqual(['id-a.jpg', 'id-b.jpg']);
+  });
+
   it('Esc 清空多选', () => {
     render(<ThumbnailGrid />);
     const host = grid();

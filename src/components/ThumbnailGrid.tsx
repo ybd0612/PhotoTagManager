@@ -312,13 +312,24 @@ export function ThumbnailGrid(): JSX.Element {
         focusLineEdge('end', event.ctrlKey);
         break;
       case 'Enter':
-      case ' ':
-        // 空格保持原行为：在网格里打开预览（不改成"切换多选"）
+        // 只有 Enter 打开预览（空格归多选，2026-10-21 用户明确）
         if (focusedIndex >= 0) {
           event.preventDefault();
           setPreview(filtered[focusedIndex], filtered);
         }
         break;
+      case ' ': {
+        // 空格 = 选中 / 反选当前游标：方向键移、空格勾，就是多选
+        if (focusedIndex < 0) break;
+        event.preventDefault();
+        const target = filtered[focusedIndex];
+        const state = useAppStore.getState();
+        state.toggleSelectImage(target.id);
+        state.setSelectionAnchor(target.absPath);
+        // 焦点留在网格里，连按空格能一张张勾下去
+        gridHostRef.current?.focus({ preventScroll: true });
+        break;
+      }
       case 'a':
       case 'A':
         if (event.ctrlKey && !event.altKey && !event.metaKey) {
@@ -656,7 +667,7 @@ export function ThumbnailGrid(): JSX.Element {
           先冒泡上来设好游标，所以这里的 focus 不会把游标误拽回第一张。 */}
       <div
         ref={attachGridHost}
-        className="min-h-0 flex-1 overflow-hidden outline-none"
+        className="ptm-grid-host min-h-0 flex-1 overflow-hidden outline-none"
         tabIndex={0}
         role="grid"
         aria-label="图片网格"
