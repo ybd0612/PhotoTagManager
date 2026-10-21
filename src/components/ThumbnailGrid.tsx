@@ -592,6 +592,10 @@ export function ThumbnailGrid(): JSX.Element {
       {selectedImages.size > 0 && <BatchTagBar selectedIds={selectedImages} />}
       {/* overflow-hidden：观察器回调比布局晚一帧，容器缩小的那一帧里网格仍是旧高度，不裁剪就会画到状态栏上 */}
       {/* 键盘入口只有这一个：容器 focusable，子项不是 tab stop（理由见文件头注释） */}
+      {/* 点网格任何位置（卡片 / 空白 / 滚动条）都要把键盘焦点收回容器：卡片本身不可聚焦，
+          不补这一步焦点就落到 body —— 游标框画着、方向键却没人接。用户 2026-10-21 实测
+          「点一下之后上下左右失效，进详情退出才恢复」就是这个。卡片自己的 onMouseDown
+          先冒泡上来设好游标，所以这里的 focus 不会把游标误拽回第一张。 */}
       <div
         ref={attachGridHost}
         className="min-h-0 flex-1 overflow-hidden outline-none"
@@ -601,6 +605,7 @@ export function ThumbnailGrid(): JSX.Element {
         aria-activedescendant={focusedIndex >= 0 ? cellDomId(focusedIndex) : undefined}
         onKeyDown={handleGridKeyDown}
         onFocus={handleGridFocus}
+        onMouseDown={() => gridHostRef.current?.focus({ preventScroll: true })}
       >
         <FixedSizeGrid
           ref={gridRef}

@@ -99,10 +99,14 @@ export function FolderTree({ rootActions }: { rootActions: RootActions }): JSX.E
       // 已选中的根再点一次 = 回到根本身；换根交给 selectRoot（含懒扫描）
       if (row.rootId === selectedRootId) selectDir('');
       else await rootActions.selectRoot(root);
+      // 选目录的语义就是「我要看这批图」：焦点跟着内容走。留在树行上的话，
+      // 网格的方向键没人接，用户得先点一张图再退出来才恢复（2026-10-21 实测卡点）
+      useAppStore.getState().requestGridFocus();
       return;
     }
     if (row.rootId !== selectedRootId) await rootActions.selectRoot(root);
     selectDir(row.relPath);
+    useAppStore.getState().requestGridFocus();
   };
 
   const handleHide = async (rootId: string, relPath: string): Promise<void> => {

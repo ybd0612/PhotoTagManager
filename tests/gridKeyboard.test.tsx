@@ -164,4 +164,17 @@ describe('网格键盘导航', () => {
     fireEvent.keyDown(host, { key: 'Escape' });
     expect(state().selectedImages.size).toBe(0);
   });
+
+  it('点卡片后焦点必须留在容器里，否则方向键没人接', () => {
+    render(<ThumbnailGrid />);
+    const host = grid();
+    const card = document.querySelector('[aria-label^="打开图片预览："]') as HTMLElement;
+    // 卡片本身不可聚焦，焦点会落到 body；容器的 onMouseDown 负责把它收回来
+    fireEvent.mouseDown(card);
+    expect(document.activeElement).toBe(host);
+    // 焦点回来之后方向键立刻可用，不用先进详情再退出来。
+    // 点卡片时游标已落在 a，右移一格就是 b
+    fireEvent.keyDown(host, { key: 'ArrowRight' });
+    expect(state().focusedAbsPath).toBe('C:\\Photos\\b.jpg');
+  });
 });
