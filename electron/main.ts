@@ -129,8 +129,13 @@ const UPDATER_SESSION = 'electron-updater';
 async function applyProxyRules(rules: string): Promise<void> {
   const sessions = [session.defaultSession, session.fromPartition(UPDATER_SESSION, { cache: false })];
   for (const ses of sessions) {
-    if (rules) await ses.setProxy({ proxyRules: rules, proxyBypassRules: '<-loopback>' });
-    else await ses.setProxy({ mode: 'system' });
+    if (rules) {
+      // `<loopback>` 表示本机回环直连；`<-loopback>` 语义相反（取消默认的回环绕过），
+      // 会把 localhost/127.0.0.1 也送进代理，dev 模式加载 dev server 必收 502。
+      await ses.setProxy({ proxyRules: rules, proxyBypassRules: '<loopback>' });
+    } else {
+      await ses.setProxy({ mode: 'system' });
+    }
   }
   if (rules) electronLog.info(`网络代理：已启用 ${rules}（含更新会话）`);
   else electronLog.info('网络代理：跟随系统默认（本应用未覆盖，含更新会话）');
