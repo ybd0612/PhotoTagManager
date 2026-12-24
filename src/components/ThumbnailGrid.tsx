@@ -157,7 +157,10 @@ export function ThumbnailGrid(): JSX.Element {
     ro.observe(el);
     observerRef.current = ro;
   }, []);
-  useEffect(() => () => observerRef.current?.disconnect(), []);
+  // 不再额外写一条卸载时 disconnect 的 effect：开发态 StrictMode 会模拟「卸载→重挂」，
+  // 那条 cleanup 会在重挂的新观察器建好之后才跑，把刚绑上的那个 disconnect 掉，
+  // 导致尺寸永远量不到、网格停在空占位分支。生命周期回收已有两条更精确的路径：
+  // ref 回调收到 null 时 disconnect、换节点时先 disconnect 旧的。
   /**
    * 网格分支的容器 ref：既要测尺（attachContainer），又要作为键盘焦点宿主。
    * 用 useCallback 稳定下来——内联箭头函数每次渲染都是新引用，React 会先解绑 null 再绑回，
