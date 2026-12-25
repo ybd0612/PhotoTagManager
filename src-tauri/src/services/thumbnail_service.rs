@@ -1,16 +1,20 @@
 //! 缩略图生成（替代 sharp / nativeImage）。
 //! - 磁盘缓存命中直接返回路径（key = sha1(absPath:mtimeMs:size)，与 Electron 同一算法）
 //! - 解码 image、Lanczos3 缩放至 320px 宽，JPEG 质量 80
-//! - 独立 rayon 池限 4 并发 worker（不用全局池，避免与扫描抢线程；峰值内存 ≈ 4 × 单张解码量）
-//! - **视口优先队列（2026-12-25 修「滚动后不出图」）**：请求插队头、worker 从队头取。
-//!   旧实现是 FIFO：大目录（4000+ 张）里往下滚，新一屏排在几百张已滚过去的旧图后面，
-//!   等轮到时用户早走了，表现为下方整片灰底占位。旧任务沉到队尾慢速补齐（回滚时有缓存）。
+//! - 独立 rayon 池限 8 并发 worker（不用全局池，避免与扫描抢线程；峰值内存 ≈ 8 × 单张解码量）
+//! - **视口优先 + 批内有序队列（2026-12-25 修「滚动后乱序/慢」）**：
+//!   前端把一屏按屏幕顺序的 absPaths 一次批量交来，后端用这批**替换**旧 pending 队列
+//!   （已滚走的旧屏任务直接丢弃 = 视口优先），worker 从队头 FIFO 取 = 从前往后按序出图。
+//!   旧实现「新请求插队头」虽保住了视口优先，但一屏 ~40 个并发 IPC 到达顺序随机，
+//!   逐个插队头把队列打成了到达顺序的逆序 → 出图乱序；且逐张单发 IPC 往返多。
+//! - 缩放用 Triangle（双线性）而非 Lanczos3：320px 缩略图上肉眼几乎无差，但 4×4 卷积
+//!   换成 2×2 让纯 PNG 大目录（4000+ 张，单张解码最耗 CPU）吞吐翻倍。
 //! - 禁止 Base64 过 IPC：返回缓存 JPEG 绝对路径，前端 convertFileSrc 走 asset://
 //! - **必须手动应用 EXIF Orientation**：原实现走 nativeImage（Windows 下 WIC 自动转正），
 //!   image crate 不会自动转——不补这一步，手机竖拍照片在网格里全是横躺的。
 //! - 解码设 Limits（宽高/分配上限），防「解压炸弹」把内存打爆
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -22,8 +26,8 @@ use crate::shared::types::{ThumbSource, ThumbnailResult};
 
 pub const THUMB_SIZE: u32 = 320;
 pub const THUMB_JPEG_QUALITY: u8 = 80;
-/// 最大并发缩略图 worker 数（控制峰值内存：worker 数 × 单张解码峰值）
-pub const MAX_CONCURRENCY: usize = 4;
+/// 最大并发缩略图 worker 数（控制峰值内存：worker 数 × 单张解码峰值；PNG 平均 0.3MB，8 并发可控）
+pub const MAX_CONCURRENCY: usize = 8;
 /// 缓存条目上限（超出按 mtime 清理最旧一半）
 pub const MAX_CACHE_ENTRIES: usize = 200_000;
 /// 解码上限：超宽高/超分配的图直接放弃（避免恶意文件撑爆内存）
@@ -43,7 +47,7 @@ pub struct ThumbnailService {
 struct ThumbQueue {
     cache_dir: PathBuf,
     pool: Arc<rayon::ThreadPool>,
-    /// 待生成队列：**新请求插队头、worker 从队头取**（视口优先，见文件头注释）
+    /// 待生成队列：新一屏按序**替换**旧队列，worker 从队头 FIFO 取（视口优先 + 批内有序，见文件头注释）
     pending: Arc<Mutex<VecDeque<String>>>,
     /// 存活 worker 数：pump 用它把并发钉在 MAX_CONCURRENCY
     running: Arc<AtomicUsize>,
@@ -85,7 +89,7 @@ impl ThumbnailService {
         self.queue.cache_path_for(abs_path)
     }
 
-    /// 请求缩略图：命中返回 Cache；未命中入队（视口优先）异步生成并返回 Placeholder。
+    /// 单张请求（兼容旧 thumb_get）：命中返回 Cache；未命中入队尾异步生成并返回 Placeholder。
     /// 前端先显示占位，等 `thumb:ready` 事件换 src（与原语义一致）。
     pub fn get(&self, abs_path: &str) -> ThumbnailResult {
         let Some(cache_file) = self.queue.cache_path_for(abs_path) else {
@@ -95,16 +99,19 @@ impl ThumbnailService {
             return result;
         }
         // 去重：同一文件在队列里只留一份（网格滚动会反复请求同一批）
-        if self.queue.enqueue_front(abs_path) {
+        if self.queue.enqueue_back(abs_path) {
             self.queue.pump();
         }
         placeholder_result(abs_path)
     }
 
-    /// 批量请求（一屏可见缩略图）
-    #[allow(dead_code)]
-    pub fn get_bulk(&self, abs_paths: &[String]) -> Vec<ThumbnailResult> {
-        abs_paths.iter().map(|p| self.get(p)).collect()
+    /// 批量请求一屏（按传入顺序 = 屏幕顺序）：
+    /// - 命中缓存的立即返回，未命中的按序替换 pending 队列（视口优先 + 批内 FIFO 按序出图）
+    /// - 已滚走的旧屏任务被整批丢弃，避免新一屏排在几百张旧图后面或乱序
+    pub fn request_batch(&self, abs_paths: &[String]) -> Vec<ThumbnailResult> {
+        let ready = self.queue.plan_batch(abs_paths);
+        self.queue.pump();
+        ready
     }
 }
 
@@ -126,19 +133,39 @@ impl ThumbQueue {
         })
     }
 
-    /// 新请求插队头，保证「当前视口」最先出图；旧请求沉队尾慢慢补（用户回滚时多半已有缓存）。
+    /// 规划一屏队列：命中缓存的直接收集，未命中的按屏幕顺序整批替换 pending（去重）。
+    /// 与 pump 分离，方便无副作用地单测队列顺序。
+    fn plan_batch(&self, abs_paths: &[String]) -> Vec<ThumbnailResult> {
+        let mut ready = Vec::new();
+        let mut to_generate = VecDeque::new();
+        let mut seen = HashSet::new();
+        for abs_path in abs_paths {
+            let Some(cache_file) = self.cache_path_for(abs_path) else {
+                continue;
+            };
+            if let Some(result) = self.read_cache(&cache_file, abs_path) {
+                ready.push(result);
+            } else if seen.insert(abs_path.as_str()) {
+                to_generate.push_back(abs_path.clone());
+            }
+        }
+        *self.pending.lock().unwrap() = to_generate;
+        ready
+    }
+
+    /// 单张请求入队尾（去重）：只用于兼容 thumb_get；视口批量走 request_batch 直接替换队列。
     /// 返回 true 表示本次真正入队。
-    fn enqueue_front(&self, abs_path: &str) -> bool {
+    fn enqueue_back(&self, abs_path: &str) -> bool {
         let mut q = self.pending.lock().unwrap();
         if q.iter().any(|p| p == abs_path) {
             return false;
         }
-        q.push_front(abs_path.to_string());
+        q.push_back(abs_path.to_string());
         true
     }
 
     /// 队列非空且没有满编 worker 时，拉起一个。
-    /// worker 在**干活前**才从队头 pop（而不是派发时 pop），这样插队头才对等待中的 worker 生效。
+    /// worker 在**干活前**才从队头 pop（而不是派发时 pop），这样新一屏替换队列后，待命 worker 会立刻取到新任务。
     fn pump(&self) {
         // 快速闸门：满编直接返回；未满编才尝试抢占名额
         if self.running.load(Ordering::Acquire) >= MAX_CONCURRENCY {
@@ -255,16 +282,30 @@ fn write_cache_file(cache_file: &Path, buf: &[u8]) -> std::io::Result<()> {
 /// 解码（带 Limits）→ 按 EXIF 转正 → 缩到 320 宽 → JPEG 80。返回 None 表示失败。
 fn generate_thumbnail(abs_path: &str) -> Option<Vec<u8>> {
     let path = Path::new(abs_path);
-    let orientation = read_orientation(path).unwrap_or(1);
+    // 只有 JPEG 才可能带 EXIF Orientation；PNG/WebP/GIF 等直接跳过，省掉每张一次开文件 + EXIF 解析
+    // （本目录 4177 张全是 PNG，这一步原先每张都要白读一次）。
+    let extension = path
+        .extension()
+        .and_then(|x| x.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let orientation = if matches!(extension.as_str(), "jpg" | "jpeg") {
+        read_orientation(path).unwrap_or(1)
+    } else {
+        1
+    };
     let img = decode_limited(path)?;
     let img = apply_orientation(img, orientation);
 
-    let rgb = img.to_rgb8();
+    // into_rgb8 直接消费原图缓冲，避免 to_rgb8 的整图拷贝
+    let rgb = img.into_rgb8();
     let scaled: image::RgbImage = if rgb.width() > THUMB_SIZE {
-        // 只按宽缩放，高度按比例——与 sharp 的 resize({width:320}) 一致
+        // 只按宽缩放，高度按比例——与 sharp 的 resize({width:320}) 一致。
+        // Triangle（双线性）比 Lanczos3 快数倍，320px 缩略图上肉眼几乎无差，
+        // 是纯 PNG 大目录吞吐从 ~6 张/秒提上去的关键。
         let new_h =
             (((rgb.height() as u64) * (THUMB_SIZE as u64)) / (rgb.width() as u64)).max(1) as u32;
-        image::imageops::resize(&rgb, THUMB_SIZE, new_h, FilterType::Lanczos3)
+        image::imageops::resize(&rgb, THUMB_SIZE, new_h, FilterType::Triangle)
     } else {
         rgb
     };
@@ -413,26 +454,61 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         fs::write(&probe, b"\x89PNG\r\n\x1a\n-not-really").unwrap();
         let p = probe.to_string_lossy().into_owned();
-        assert!(svc.queue.enqueue_front(&p), "首次入队应返回 true");
-        assert!(!svc.queue.enqueue_front(&p), "重复入队必须被挡掉");
+        assert!(svc.queue.enqueue_back(&p), "首次入队应返回 true");
+        assert!(!svc.queue.enqueue_back(&p), "重复入队必须被挡掉");
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn newest_request_pops_first() {
-        // 视口优先回归（2026-12-25 修「滚动后不出图」）：后入队的请求必须先从队头被取走，
-        // 否则大目录里往下滚时新一屏永远排在旧屏后面，整片灰底。
+    fn request_batch_replaces_pending_in_order() {
+        // 视口优先 + 批内有序回归（2026-12-25 修「滚动后乱序/慢」）：
+        // 新一屏必须整批替换已滚走的旧屏任务，且按屏幕顺序从队头 FIFO 出图（不能乱序）。
         let dir = std::env::temp_dir().join(format!("ptm-thumb-order-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let svc = ThumbnailService::new(dir.clone());
-        svc.queue.enqueue_front("C:\\old\\a.jpg");
-        svc.queue.enqueue_front("C:\\old\\b.jpg");
-        svc.queue.enqueue_front("C:\\viewport\\c.jpg");
-        let head = svc.queue.pending.lock().unwrap().front().cloned();
+        // 造真实文件（未生成缓存）以走 request_batch 的入队分支
+        let make = |name: &str| {
+            let p = dir.join(name);
+            fs::write(&p, b"not-an-image").unwrap();
+            p.to_string_lossy().into_owned()
+        };
+        let _old_a = make("old_a.png");
+        let _old_b = make("old_b.png");
+        let c = make("c.png");
+        let d = make("d.png");
+        // 先把旧屏塞进队列（模拟已滚走的旧任务）
+        *svc.queue.pending.lock().unwrap() = VecDeque::from(vec![_old_a.clone(), _old_b.clone()]);
+        // 新一屏按屏幕顺序 c、d 批量请求，并故意重复一次 c
+        let ready = svc.queue.plan_batch(&[c.clone(), d.clone(), c.clone()]);
+        assert!(ready.is_empty(), "未生成缓存的文件不应立即返回 Cache");
+        let drained: Vec<String> = {
+            let mut q = svc.queue.pending.lock().unwrap();
+            std::iter::from_fn(|| q.pop_front()).collect()
+        };
         assert_eq!(
-            head.as_deref(),
-            Some("C:\\viewport\\c.jpg"),
-            "队头必须是最新请求"
+            drained,
+            vec![c, d],
+            "新一屏必须整批替换旧队列、按屏幕顺序排列且去重"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn generate_thumbnail_png_keeps_aspect_ratio() {
+        // 提速改造（Triangle + into_rgb8 + PNG 跳过 EXIF）后，验证 PNG 缩略图仍按宽等比缩放
+        let dir = std::env::temp_dir().join(format!("ptm-thumb-gen-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("sample.png");
+        let img = image::RgbImage::from_fn(640, 320, |x, y| {
+            image::Rgb([(x % 256) as u8, (y % 256) as u8, 128])
+        });
+        img.save(&p).unwrap();
+        let buf = generate_thumbnail(&p.to_string_lossy()).expect("应能生成 PNG 缩略图");
+        let decoded = image::load_from_memory(&buf).expect("生成的缩略图应可解码");
+        assert_eq!(
+            (decoded.width(), decoded.height()),
+            (THUMB_SIZE, THUMB_SIZE / 2),
+            "缩略图应按宽等比缩放"
         );
         let _ = fs::remove_dir_all(&dir);
     }

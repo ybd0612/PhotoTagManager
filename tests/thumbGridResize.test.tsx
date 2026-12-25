@@ -53,6 +53,7 @@ const ok = <T,>(data: T) => Promise.resolve({ ok: true as const, data });
 const api = {
   onThumbReady: vi.fn(() => () => undefined),
   getThumbnail: vi.fn(async () => ok(null)),
+  getThumbnails: vi.fn(async () => ok([])),
   readBulkTags: vi.fn(async () => ok([])),
   revealFileInExplorer: vi.fn(async () => ok(undefined)),
   trashFiles: vi.fn(async () => ok({ trashed: [], failed: [] })),

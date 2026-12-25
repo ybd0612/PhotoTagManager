@@ -43,24 +43,20 @@ export function useThumbnails(
       requestedThumbVersions.current.set(p, versions?.get(p) ?? p);
     });
     void (async () => {
-      // 并行请求一屏缩略图：旧实现逐张 await，一屏 ~40 张要串行等 40 个 IPC 往返，
-      // 叠加后端排队就是「滚到下面半天不出图」的前端半边原因（2026-12-25）。
-      await Promise.all(
-        missing.map(async (absPath) => {
-          try {
-            const result = await call(getApi().getThumbnail(absPath));
-            if (result) {
-              setThumbnails((prev) => {
-                const next = new Map(prev);
-                next.set(absPath, result);
-                return next;
-              });
-            }
-          } catch {
-            // 失败不重试：组件层用占位图兜底
-          }
-        })
-      );
+      // 一屏一次批量 IPC，把 absPaths 按屏幕顺序整批交后端：后端按序 FIFO 出图 +
+      // 新屏替换旧队列，既避免「滚动后乱序」（并发单发到达顺序随机），也省掉逐张 IPC 往返（2026-12-25）。
+      try {
+        const results = await call(getApi().getThumbnails(missing));
+        if (results.length > 0) {
+          setThumbnails((prev) => {
+            const next = new Map(prev);
+            for (const thumb of results) next.set(thumb.absPath, thumb);
+            return next;
+          });
+        }
+      } catch {
+        // 失败不重试：组件层用占位图兜底
+      }
     })();
   }, [absPaths, versions]);
 

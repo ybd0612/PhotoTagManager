@@ -288,6 +288,7 @@ export interface PhotoTagApi {
   renameTag(from: string, to: string): Promise<IpcResult<number>>; // P1
   // 缩略图
   getThumbnail(absPath: string): Promise<IpcResult<ThumbnailResult | null>>;
+  getThumbnails(absPaths: string[]): Promise<IpcResult<ThumbnailResult[]>>;
   onThumbReady(cb: (thumb: ThumbnailResult) => void): () => void;
   // 图片信息（P1）
   getImageInfo(absPath: string): Promise<IpcResult<ImageInfo>>;

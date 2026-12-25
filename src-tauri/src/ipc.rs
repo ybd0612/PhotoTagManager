@@ -549,6 +549,22 @@ pub fn thumb_get(
     okv(Some(state.thumbs.get(&abs_path)))
 }
 
+/// 批量请求一屏缩略图（按传入顺序 = 屏幕顺序）：命中缓存的立即返回，未命中的按序
+/// 替换后端待生成队列并从队头 FIFO 出图，保证视口优先且从前往后有序，避免乱序与旧屏排队。
+/// 未命中项的生成结果仍由 `thumb:ready` 事件逐个回推。
+#[tauri::command]
+pub fn thumb_get_bulk(
+    abs_paths: Vec<String>,
+    state: State<'_, AppState>,
+) -> CmdResult<Vec<ThumbnailResult>> {
+    let roots = state.root_paths();
+    let allowed: Vec<String> = abs_paths
+        .into_iter()
+        .filter(|p| is_inside_root(p, &roots))
+        .collect();
+    okv(state.thumbs.request_batch(&allowed))
+}
+
 #[tauri::command]
 pub async fn image_info(abs_path: String, state: State<'_, AppState>) -> CmdResult<ImageInfo> {
     if !is_inside_root(&abs_path, &state.root_paths()) {
@@ -786,6 +802,7 @@ pub fn build_handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 's
         tags_write_batch,
         tags_rename,
         thumb_get,
+        thumb_get_bulk,
         image_info,
         prefs_get,
         prefs_set,

@@ -122,6 +122,7 @@ function createMockApi(): PhotoTagApi {
     onBatchProgress: vi.fn(() => () => undefined),
     renameTag: vi.fn(async () => ({ ok: true as const, data: 0 })),
     getThumbnail: vi.fn(async () => ({ ok: true as const, data: null })),
+    getThumbnails: vi.fn(async () => ({ ok: true as const, data: [] })),
     onThumbReady: vi.fn(() => () => undefined),
     getImageInfo: vi.fn(async () => ({
       ok: true as const,

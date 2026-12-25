@@ -18,6 +18,7 @@ const api: Record<string, ReturnType<typeof vi.fn>> = {
   scanCancel: vi.fn(async () => ok(undefined)),
   readBulkTags: vi.fn(async () => ok([])),
   getThumbnail: vi.fn(async () => ok(null)),
+  getThumbnails: vi.fn(async () => ok([])),
   hideFolder: vi.fn(async () => ok(undefined)),
   unhideFolder: vi.fn(async () => ok(undefined)),
   listHiddenFolders: vi.fn(async () => ok([])),

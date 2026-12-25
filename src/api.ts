@@ -172,6 +172,16 @@ const tauriApi: PhotoTagApi = {
     if (!result.ok) return result;
     return { ok: true, data: mapThumbnail(result.data, false) };
   },
+  getThumbnails: async (absPaths) => {
+    const result = await invokeCmd<RawThumbnail[]>('thumb_get_bulk', { absPaths });
+    if (!result.ok) return result;
+    return {
+      ok: true,
+      data: result.data
+        .map((raw) => mapThumbnail(raw, false))
+        .filter((thumb): thumb is ThumbnailResult => thumb !== null),
+    };
+  },
   onThumbReady: (cb) =>
     onEvent<RawThumbnail>('thumb:ready', (raw) => {
       const mapped = mapThumbnail(raw, true);
