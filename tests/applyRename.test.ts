@@ -23,7 +23,7 @@ function makeImage(overrides: Partial<ImageFile> = {}): ImageFile {
     mtimeMs: 1,
     dirRelPath: '2024',
     tags: [],
-    ...overrides
+    ...overrides,
   };
 }
 
@@ -33,7 +33,7 @@ const renamed: RenameFileResult = {
   name: 'b.jpg',
   ext: '.jpg',
   size: 2048,
-  mtimeMs: 2
+  mtimeMs: 2,
 };
 
 beforeEach(() => {
@@ -48,14 +48,14 @@ beforeEach(() => {
     tagCache: new Map([[OLD, ['全家福', '风景']]]),
     tagCounts: new Map([
       ['全家福', 1],
-      ['风景', 1]
+      ['风景', 1],
     ]),
     selectedImages: new Set(['old-id']),
     focusedAbsPath: OLD,
     selectionAnchorAbsPath: OLD,
     preview: { image, index: 0, list: [image] },
     nameQuery: '',
-    tagFilter: { tags: [], mode: 'AND' }
+    tagFilter: { tags: [], mode: 'AND' },
   });
 });
 
@@ -70,7 +70,7 @@ describe('store.applyRename', () => {
       name: 'b.jpg',
       relPath: '2024/b.jpg',
       size: 2048,
-      mtimeMs: 2
+      mtimeMs: 2,
     });
   });
 
@@ -121,11 +121,11 @@ describe('store.applyRename', () => {
       tagCache: new Map(),
       selectedImages: new Set(),
       focusedAbsPath: null,
-      selectionAnchorAbsPath: null
+      selectionAnchorAbsPath: null,
     });
     useAppStore.getState().applyRename('C:\\Photos\\a.jpg', {
       ...renamed,
-      absPath: 'C:\\Photos\\b.jpg'
+      absPath: 'C:\\Photos\\b.jpg',
     });
     const list = useAppStore.getState().imagesByDir.get(rootKey('r1', '')) ?? [];
     expect(list[0].relPath).toBe('b.jpg');

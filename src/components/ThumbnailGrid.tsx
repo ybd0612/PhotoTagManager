@@ -40,10 +40,9 @@ const BATCH_TAG_INPUT_ID = 'ptm-batch-tag-input';
  * 容器与 window 兜底共用的最小事件形状：React 合成事件与原生 KeyboardEvent 都满足。
  * target 用来判断是不是在输入框里（isEditableTarget）。
  */
-type GridKeyEvent = Pick<
-  KeyboardEvent,
-  'key' | 'shiftKey' | 'ctrlKey' | 'altKey' | 'metaKey' | 'preventDefault'
-> & { target?: EventTarget | null };
+type GridKeyEvent = Pick<KeyboardEvent, 'key' | 'shiftKey' | 'ctrlKey' | 'altKey' | 'metaKey' | 'preventDefault'> & {
+  target?: EventTarget | null;
+};
 
 const PLACEHOLDER = `data:image/svg+xml;utf8,${encodeURIComponent(
   `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="140"><rect width="100%" height="100%" fill="#f1f3f6"/><text x="50%" y="50%" fill="#8a929e" font-size="13" text-anchor="middle" dominant-baseline="middle">加载中…</text></svg>`
@@ -104,13 +103,23 @@ export function ThumbnailGrid(): JSX.Element {
   const rootScanned = selectedRootId !== null && scannedRoots.has(selectedRootId);
   // 三段管道：标签筛选 → 文件名搜索 → 排序
   const filtered = useMemo(
-    () => sortImages(matchName(applyTagFilter(images, tagFilter.tags, tagFilter.mode, tagCache), nameQuery), sortKey, sortDir),
+    () =>
+      sortImages(
+        matchName(applyTagFilter(images, tagFilter.tags, tagFilter.mode, tagCache), nameQuery),
+        sortKey,
+        sortDir
+      ),
     [images, tagFilter.tags, tagFilter.mode, tagCache, nameQuery, sortKey, sortDir]
   );
 
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [range, setRange] = useState<GridRange | null>(null);
-  const [contextMenu, setContextMenu] = useState<{ mouseX: number; mouseY: number; image: ImageFile; paths: string[] } | null>(null);
+  const [contextMenu, setContextMenu] = useState<{
+    mouseX: number;
+    mouseY: number;
+    image: ImageFile;
+    paths: string[];
+  } | null>(null);
   const { askTrash, dialog: trashDialog } = useTrashImages();
   const { askRename, dialog: renameDialog } = useRenameImage();
   const [imageErrors, setImageErrors] = useState<Set<string>>(new Set());
@@ -194,7 +203,7 @@ export function ThumbnailGrid(): JSX.Element {
       gridRef.current?.scrollToItem({
         rowIndex: Math.floor(index / cols),
         columnIndex: index % cols,
-        align: 'auto'
+        align: 'auto',
       });
     },
     [cols, filtered.length]
@@ -442,7 +451,7 @@ export function ThumbnailGrid(): JSX.Element {
         altKey: e.altKey,
         metaKey: e.metaKey,
         target: e.target,
-        preventDefault: () => e.preventDefault()
+        preventDefault: () => e.preventDefault(),
       });
     };
     window.addEventListener('keydown', onKey);
@@ -532,7 +541,9 @@ export function ThumbnailGrid(): JSX.Element {
     try {
       await call(getApi().revealFileInExplorer(image.absPath));
     } catch (error) {
-      useAppStore.getState().setSnackbar(`在资源管理器中打开失败：${error instanceof Error ? error.message : String(error)}`);
+      useAppStore
+        .getState()
+        .setSnackbar(`在资源管理器中打开失败：${error instanceof Error ? error.message : String(error)}`);
     }
   };
 
@@ -552,28 +563,44 @@ export function ThumbnailGrid(): JSX.Element {
   }
 
   if (filtered.length === 0) {
-    const scanState = selectedRootId === null ? 'idle' : (useAppStore.getState().scanStateByRoot.get(selectedRootId) ?? 'idle');
+    const scanState =
+      selectedRootId === null ? 'idle' : (useAppStore.getState().scanStateByRoot.get(selectedRootId) ?? 'idle');
     const scanningNow = scanState === 'scanning';
-    const message = !rootScanned && scanningNow
-      ? '正在扫描目录，图片即将出现…'
-      : !rootScanned
-        ? '该目录尚未扫描'
-        : images.length === 0
-          ? '该目录暂无图片'
-          : nameQuery.trim()
-            ? `没有文件名含「${nameQuery.trim()}」的图片${tagFilter.tags.length > 0 ? '（同时受标签筛选）' : ''}`
-            : '没有符合当前标签筛选的图片';
+    const message =
+      !rootScanned && scanningNow
+        ? '正在扫描目录，图片即将出现…'
+        : !rootScanned
+          ? '该目录尚未扫描'
+          : images.length === 0
+            ? '该目录暂无图片'
+            : nameQuery.trim()
+              ? `没有文件名含「${nameQuery.trim()}」的图片${tagFilter.tags.length > 0 ? '（同时受标签筛选）' : ''}`
+              : '没有符合当前标签筛选的图片';
     return (
       <div ref={attachContainer} className="flex h-full w-full items-center justify-center">
         <Stack alignItems="center" spacing={1} role="status" aria-live="polite">
-          <Typography variant="body2" color="text.secondary">{message}</Typography>
-          {!scanningNow && !rootScanned && <Button size="small" onClick={() => void rescan()}>重新扫描</Button>}
+          <Typography variant="body2" color="text.secondary">
+            {message}
+          </Typography>
+          {!scanningNow && !rootScanned && (
+            <Button size="small" onClick={() => void rescan()}>
+              重新扫描
+            </Button>
+          )}
         </Stack>
       </div>
     );
   }
 
-  const Cell = ({ columnIndex, rowIndex, style }: { columnIndex: number; rowIndex: number; style: CSSProperties }): JSX.Element | null => {
+  const Cell = ({
+    columnIndex,
+    rowIndex,
+    style,
+  }: {
+    columnIndex: number;
+    rowIndex: number;
+    style: CSSProperties;
+  }): JSX.Element | null => {
     const index = rowIndex * cols + columnIndex;
     const image = filtered[index];
     if (!image) return null;
@@ -616,20 +643,28 @@ export function ThumbnailGrid(): JSX.Element {
                     border: '2px solid',
                     borderColor: 'primary.main',
                     borderRadius: 'inherit',
-                    pointerEvents: 'none'
-                  }
+                    pointerEvents: 'none',
+                  },
                 }
               : {}),
             // 游标：外环 + 深一档主色，与「选中」的内描边分成两档，同屏共存也读得清
-            ...(focused
-              ? { outline: '2px solid', outlineColor: 'primary.dark', outlineOffset: '2px' }
-              : {})
+            ...(focused ? { outline: '2px solid', outlineColor: 'primary.dark', outlineOffset: '2px' } : {}),
           }}
         >
           {imageError ? (
             <Stack alignItems="center" justifyContent="center" spacing={1} className="h-full w-full bg-surface-2">
-              <Typography variant="caption" color="error" role="status">图片加载失败</Typography>
-              <Button size="small" onClick={(event) => { event.stopPropagation(); retryImage(image.absPath); }}>重试</Button>
+              <Typography variant="caption" color="error" role="status">
+                图片加载失败
+              </Typography>
+              <Button
+                size="small"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  retryImage(image.absPath);
+                }}
+              >
+                重试
+              </Button>
             </Stack>
           ) : (
             <img
@@ -653,7 +688,7 @@ export function ThumbnailGrid(): JSX.Element {
                 fontSize: 22,
                 color: 'primary.main',
                 bgcolor: 'background.paper',
-                borderRadius: '50%'
+                borderRadius: '50%',
               }}
             />
           )}
@@ -665,14 +700,28 @@ export function ThumbnailGrid(): JSX.Element {
                   key={tag}
                   label={tag}
                   size="small"
-                  sx={{ height: 20, px: 0.5, fontSize: 11, fontWeight: 500, bgcolor: overlay.chipOnImage, color: 'text.primary' }}
+                  sx={{
+                    height: 20,
+                    px: 0.5,
+                    fontSize: 11,
+                    fontWeight: 500,
+                    bgcolor: overlay.chipOnImage,
+                    color: 'text.primary',
+                  }}
                 />
               ))}
               {tags.length > 2 && (
                 <Chip
                   label={`+${tags.length - 2}`}
                   size="small"
-                  sx={{ height: 20, px: 0.5, fontSize: 11, fontWeight: 500, bgcolor: overlay.chipOnImage, color: 'text.secondary' }}
+                  sx={{
+                    height: 20,
+                    px: 0.5,
+                    fontSize: 11,
+                    fontWeight: 500,
+                    bgcolor: overlay.chipOnImage,
+                    color: 'text.secondary',
+                  }}
                 />
               )}
             </Box>
@@ -685,10 +734,15 @@ export function ThumbnailGrid(): JSX.Element {
             className="absolute bottom-0 left-0 right-0 flex items-end px-2 py-1"
             sx={{
               pointerEvents: 'none',
-              background: `linear-gradient(transparent, ${tokens.overlay.captionScrim})`
+              background: `linear-gradient(transparent, ${tokens.overlay.captionScrim})`,
             }}
           >
-            <Typography noWrap variant="caption" sx={{ minWidth: 0, color: 'white', textShadow: overlay.textOnImage }} title={image.name}>
+            <Typography
+              noWrap
+              variant="caption"
+              sx={{ minWidth: 0, color: 'white', textShadow: overlay.textOnImage }}
+              title={image.name}
+            >
               {image.name}
             </Typography>
           </Box>
@@ -727,12 +781,17 @@ export function ThumbnailGrid(): JSX.Element {
           rowHeight={rowHeightPx}
           width={size.width}
           overscanRowCount={2}
-          onItemsRendered={({ visibleRowStartIndex, visibleRowStopIndex, visibleColumnStartIndex, visibleColumnStopIndex }) => {
+          onItemsRendered={({
+            visibleRowStartIndex,
+            visibleRowStopIndex,
+            visibleColumnStartIndex,
+            visibleColumnStopIndex,
+          }) => {
             setRange({
               r0: visibleRowStartIndex,
               r1: visibleRowStopIndex,
               c0: visibleColumnStartIndex,
-              c1: visibleColumnStopIndex
+              c1: visibleColumnStopIndex,
             });
           }}
         >
@@ -745,7 +804,9 @@ export function ThumbnailGrid(): JSX.Element {
         anchorReference="anchorPosition"
         anchorPosition={contextMenu ? { top: contextMenu.mouseY, left: contextMenu.mouseX } : undefined}
       >
-        <MenuItem autoFocus onClick={() => void handleRevealInExplorer()}>在资源管理器中打开</MenuItem>
+        <MenuItem autoFocus onClick={() => void handleRevealInExplorer()}>
+          在资源管理器中打开
+        </MenuItem>
         <MenuItem
           data-testid="menu-rename"
           onClick={() => {
@@ -802,15 +863,11 @@ function BatchTagBar({ selectedIds }: BatchTagBarProps): JSX.Element {
     if (!t || absPaths.length === 0) return;
     setSubmitting(true);
     try {
-      const res = await call(
-        getApi().writeBatchTags(absPaths.map((absPath) => ({ absPath, add: [t] })))
-      );
+      const res = await call(getApi().writeBatchTags(absPaths.map((absPath) => ({ absPath, add: [t] }))));
       // 批量写后重读标签，保证 tagCache/tagCounts 与 XMP 一致
       const results = await call(getApi().readBulkTags(absPaths));
       setTagsForImages(results);
-      setSnackbar(
-        `已为 ${res.okCount} 张图片添加标签「${t}」${res.failCount > 0 ? `，${res.failCount} 张失败` : ''}`
-      );
+      setSnackbar(`已为 ${res.okCount} 张图片添加标签「${t}」${res.failCount > 0 ? `，${res.failCount} 张失败` : ''}`);
       clearSelection();
       setTag('');
     } catch (error) {

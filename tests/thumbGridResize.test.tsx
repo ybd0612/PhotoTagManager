@@ -55,7 +55,7 @@ const api = {
   getThumbnail: vi.fn(async () => ok(null)),
   readBulkTags: vi.fn(async () => ok([])),
   revealFileInExplorer: vi.fn(async () => ok(undefined)),
-  trashFiles: vi.fn(async () => ok({ trashed: [], failed: [] }))
+  trashFiles: vi.fn(async () => ok({ trashed: [], failed: [] })),
 } as unknown as PhotoTagApi;
 
 function makeImage(name: string): ImageFile {
@@ -68,7 +68,7 @@ function makeImage(name: string): ImageFile {
     size: 1024,
     mtimeMs: 1,
     dirRelPath: '',
-    tags: []
+    tags: [],
   };
 }
 
@@ -85,7 +85,7 @@ beforeEach(() => {
     imagesByDir: new Map([[rootKey('r1', ''), [makeImage('a.jpg'), makeImage('b.jpg')]]]),
     scannedRoots: new Set(['r1']),
     tagCache: new Map(),
-    selectedImages: new Set()
+    selectedImages: new Set(),
   });
 });
 

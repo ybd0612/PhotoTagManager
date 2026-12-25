@@ -35,7 +35,7 @@ const ink = {
    * 分隔线。真机眼验过：0.09 配上下面的色调差，板块之间"看不出分界"，
    * 所以分界主要交给这条线，色调差只做辅助。
    */
-  hairline: 'rgba(28, 32, 39, 0.14)'
+  hairline: 'rgba(28, 32, 39, 0.14)',
 };
 
 const surface = {
@@ -53,7 +53,7 @@ const surface = {
   chrome: '#ffffff',
   /** 悬停底：半透明，压在任意底色上都能用，省掉每处再算一个色值 */
   hover: 'rgba(28, 32, 39, 0.045)',
-  pressed: 'rgba(28, 32, 39, 0.085)'
+  pressed: 'rgba(28, 32, 39, 0.085)',
 };
 
 const accent = {
@@ -62,7 +62,7 @@ const accent = {
   dark: '#4338ca',
   /** 选中行底色：主色低透明，而不是另挑一个蓝 */
   soft: 'rgba(79, 70, 229, 0.10)',
-  onColor: '#ffffff'
+  onColor: '#ffffff',
 };
 
 const status = {
@@ -101,7 +101,7 @@ const overlay = {
   /** placeholder：0.45 会连「这里能输入」都提示不出来 */
   fieldPlaceholder: 'rgba(255,255,255,0.6)',
   /** focus 态描边，取主题 primary.light */
-  focus: '#818cf8'
+  focus: '#818cf8',
 };
 
 /**
@@ -130,14 +130,14 @@ const font = { caption: 12, body: 13, subtitle: 15, title: 22 };
 const shadow = {
   /** 只留一档：浮层与 hover 抬升用。静止态阴影已撤（几十个 tile 同画阴影是纯绘制开销），
    *  没有消费者就不留在色板里，免得变成一处永不生效却要看一遍的死值 */
-  pop: '0 6px 16px rgba(16, 24, 40, 0.10), 0 2px 6px rgba(16, 24, 40, 0.06)'
+  pop: '0 6px 16px rgba(16, 24, 40, 0.10), 0 2px 6px rgba(16, 24, 40, 0.06)',
 };
 
 const motion = {
   fast: 120,
   base: 180,
   /** 与左栏折叠同一条曲线：全站一处改，动效气质才不会分叉 */
-  ease: 'cubic-bezier(0.2, 0, 0, 1)'
+  ease: 'cubic-bezier(0.2, 0, 0, 1)',
 };
 
 export const tokens = { ink, surface, accent, status, overlay, radius, space, font, shadow, motion };
@@ -173,7 +173,7 @@ const cssVars: Record<string, string> = {
   '--ptm-shadow-pop': shadow.pop,
   '--ptm-t-fast': `${motion.fast}ms`,
   '--ptm-t-base': `${motion.base}ms`,
-  '--ptm-ease': motion.ease
+  '--ptm-ease': motion.ease,
 };
 
 let applied = false;

@@ -46,18 +46,21 @@ const api: Record<string, ReturnType<typeof vi.fn>> = {
   checkUpdate: vi.fn(async () => ok({ state: 'idle' as const })),
   downloadUpdate: vi.fn(async () => ok({ state: 'idle' as const })),
   installUpdate: vi.fn(async () => ok({ state: 'idle' as const })),
-  onUpdateStatus: vi.fn(() => () => undefined)
+  onUpdateStatus: vi.fn(() => () => undefined),
 };
 
 beforeEach(() => {
   vi.stubGlobal('api', api);
   // 选中根+目录后网格会挂载，react-window 的自动测宽依赖 ResizeObserver，jsdom 没有这个宿主能力
   if (!('ResizeObserver' in globalThis)) {
-    vi.stubGlobal('ResizeObserver', class {
-      observe(): void {}
-      unobserve(): void {}
-      disconnect(): void {}
-    });
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe(): void {}
+        unobserve(): void {}
+        disconnect(): void {}
+      }
+    );
   }
   useAppStore.setState({ roots: [], selectedRootId: null, selectedDir: null, snackbar: null });
 });
@@ -93,9 +96,7 @@ describe('G11 设置里的快捷键分区', () => {
   });
 
   it('initialTab 能把对话框直接开到快捷键分区（? 唤出走的是这条路）', () => {
-    render(
-      <SettingsDialog open onClose={() => undefined} initialTab="shortcuts" />
-    );
+    render(<SettingsDialog open onClose={() => undefined} initialTab="shortcuts" />);
     expect(screen.getByTestId('shortcut-list')).toBeTruthy();
   });
 });
@@ -115,7 +116,7 @@ describe('G11 全局 ? 唤出快捷键', () => {
     useAppStore.setState({
       roots: [{ id: 'r1', path: 'C:/P', alias: 'P', addedAt: 1 }],
       selectedRootId: 'r1',
-      selectedDir: ''
+      selectedDir: '',
     } as never);
     render(<AppLayout />);
     const box = screen.getByPlaceholderText('搜索文件名');
@@ -129,7 +130,7 @@ describe('G11 全局 ? 唤出快捷键', () => {
       roots: [{ id: 'r1', path: 'C:/P', alias: 'P', addedAt: 1 }],
       selectedRootId: 'r1',
       selectedDir: '',
-      nameQuery: ''
+      nameQuery: '',
     } as never);
     render(<AppLayout />);
     fireEvent.keyDown(window, { key: 'f', ctrlKey: true });

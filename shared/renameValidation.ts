@@ -14,7 +14,7 @@ const RESERVED_NAMES = new Set([
   'aux',
   'nul',
   ...Array.from({ length: 9 }, (_, i) => `com${i + 1}`),
-  ...Array.from({ length: 9 }, (_, i) => `lpt${i + 1}`)
+  ...Array.from({ length: 9 }, (_, i) => `lpt${i + 1}`),
 ]);
 
 /** Windows 文件名里不许出现的字符：路径分隔符 + 保留符号 + 控制字符 */

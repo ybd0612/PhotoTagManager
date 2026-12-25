@@ -61,7 +61,7 @@ export function buildTreeRows(input: BuildTreeRowsInput): TreeRow[] {
         hasChildren: children.length > 0,
         expanded,
         selected: rootId === input.selectedRootId && node.relPath === input.selectedDir,
-        rootSelected: rootId === input.selectedRootId
+        rootSelected: rootId === input.selectedRootId,
       });
       if (expanded) walk(rootId, children, depth + 1);
     }
@@ -78,11 +78,12 @@ export function buildTreeRows(input: BuildTreeRowsInput): TreeRow[] {
       name: root.alias,
       depth: 0,
       isRoot: true,
-      totalCount: children.reduce((sum, child) => sum + child.totalCount, 0) + (input.rootDirectCounts.get(root.id) ?? 0),
+      totalCount:
+        children.reduce((sum, child) => sum + child.totalCount, 0) + (input.rootDirectCounts.get(root.id) ?? 0),
       hasChildren: children.length > 0,
       expanded,
       selected: root.id === input.selectedRootId && (input.selectedDir ?? '') === '',
-      rootSelected: root.id === input.selectedRootId
+      rootSelected: root.id === input.selectedRootId,
     });
     if (expanded) walk(root.id, children, 1);
   }
@@ -106,17 +107,11 @@ export function listHiddenUnder(hiddenSet: Set<string>, rootId: string, relPath:
     // 根自身不参与隐藏；scope 为空表示该根全部隐藏项，非空时要求落在自身子树内（带斜杠，不误收 20241 这类同前缀兄弟）
     if (path !== '' && (scope === '' || path.startsWith(scope))) out.push(path);
   }
-  return out.sort(
-    (a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b, 'zh-Hans-CN')
-  );
+  return out.sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b, 'zh-Hans-CN'));
 }
 
 /** 累加若干目录的图片数（按根分桶；调用方用 collectDirAndDescendants 决定目录集合） */
-export function countImagesInDirs(
-  imagesByDir: Map<string, ImageFile[]>,
-  rootId: string,
-  dirs: string[]
-): number {
+export function countImagesInDirs(imagesByDir: Map<string, ImageFile[]>, rootId: string, dirs: string[]): number {
   let total = 0;
   for (const dir of dirs) total += imagesByDir.get(rootKey(rootId, dir))?.length ?? 0;
   return total;

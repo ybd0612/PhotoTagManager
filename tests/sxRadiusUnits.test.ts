@@ -50,11 +50,7 @@ describe('sx 里的圆角必须带单位，不吃 MUI 的倍乘', () => {
 describe('输入框字号单一来源', () => {
   const srcFiles = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
-      e.isDirectory()
-        ? srcFiles(join(dir, e.name))
-        : /\.(tsx|ts)$/.test(e.name)
-          ? [join(dir, e.name)]
-          : []
+      e.isDirectory() ? srcFiles(join(dir, e.name)) : /\.(tsx|ts)$/.test(e.name) ? [join(dir, e.name)] : []
     );
 
   it('组件里不许再出现 .MuiInputBase-input 的 fontSize（改主题那一个来源）', () => {

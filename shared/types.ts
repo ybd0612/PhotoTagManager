@@ -1,6 +1,6 @@
 /**
- * PhotoTagManager 共享类型定义（主进程 / Worker / 渲染进程共用）。
- * 约定（ARCHITECTURE §7）：一切跨进程类型只放本文件；本文件不得 import electron。
+ * PhotoTagManager 共享类型定义（Rust 命令层 / 渲染进程共用）。
+ * 约定（ARCHITECTURE §7）：一切跨边界类型只放本文件；本文件不得 import 运行时模块。
  */
 
 /** 图片文件元数据（扫描产物，不含 XMP 标签——标签按需读取） */
@@ -86,7 +86,11 @@ export interface TagWriteRequest {
 /** 缩略图（缓存 key = sha1(`${absPath}:${mtimeMs}:${size}`)） */
 export interface ThumbnailResult {
   absPath: string;
-  dataUrl: string; // base64 data URL（jpeg）
+  /**
+   * 图片地址：Tauri 下是 `convertFileSrc` 得到的 `asset://` URL（由 src/api.ts 桥接层从 Rust 的
+   * `filePath` 转来）。字段名沿用旧接口，以保持 ThumbnailGrid 零改动；内容已不是 base64。
+   */
+  dataUrl: string;
   width: number;
   height: number;
   source: 'cache' | 'native' | 'exiftool' | 'placeholder';
@@ -104,8 +108,8 @@ export interface ImageInfo {
   ok: boolean;
   error?: string;
   /* ── 摄影参数与文件信息（2026-10-20：预览左上角信息面板要的全套 EXIF）──
-   * 全部可选：exiftool 读不到的字段一律不给键，界面也不占位显示空值。
-   * 格式换算见 electron/services/exifFields.ts（换算是本项目做的，不是 exiftool 直接给的）。 */
+   * 全部可选：读不到的字段一律不给键，界面也不占位显示空值。
+   * 格式换算在 Rust 侧完成（src-tauri/src/services/xmp_service.rs）。 */
   /** 文件名（含扩展名，与扫描器一致） */
   fileName?: string;
   /** 拍摄时间，形如 `2023/09/23 09:50:48`。**不带时区偏移** —— EXIF 里那个是拍摄地墙上时间，与文件修改时间（本地时）混排会让人以为照片被改过 */
@@ -136,7 +140,7 @@ export interface ImageInfo {
   colorSpace?: string;
 }
 
-/** 自动更新状态（electron-updater → 主进程 → 渲染进程，经 'update:status' 通道推送） */
+/** 自动更新状态（Rust updater → 渲染进程，经 'update:status' 通道推送） */
 export interface UpdateStatus {
   state: 'idle' | 'checking' | 'available' | 'not-available' | 'downloading' | 'downloaded' | 'error' | 'dev-mode';
   version?: string; // 可用新版本号
@@ -145,9 +149,7 @@ export interface UpdateStatus {
 }
 
 /** IPC 统一响应信封 */
-export type IpcResult<T> =
-  | { ok: true; data: T }
-  | { ok: false; error: { code: string; message: string } };
+export type IpcResult<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
 
 /** 视图偏好：排序与缩略图档位，持久化在 userData/settings.json 的 ui 段 */
 export type SortKey = 'name' | 'time' | 'size';
@@ -193,7 +195,7 @@ export const DEFAULT_UI_PREFS: UiPrefs = {
   proxyRules: '',
   treeCollapsed: false,
   filterBarVisible: true,
-  exifPanelExpanded: true
+  exifPanelExpanded: true,
 };
 
 /** 移到回收站的结果：逐条给失败原因，部分失败不允许静默 */
@@ -223,7 +225,7 @@ export interface RenameFileResult {
   mtimeMs: number;
 }
 
-/** preload 暴露到 window.api 的白名单接口（electron/preload.ts 与 src/api.ts 严格一致） */
+/** API 白名单接口（src/api.ts 的 Tauri 桥接层实现，测试用 vi.stubGlobal('api') 替换） */
 export interface PhotoTagApi {
   // 移到系统回收站（可恢复）；主进程只放行落在已添加根目录内的路径
   trashFiles(absPaths: string[]): Promise<IpcResult<TrashResult>>;
@@ -246,7 +248,11 @@ export interface PhotoTagApi {
   /** 重排根目录：按给定 id 顺序重写排序序号（树里拖拽根目录落盘用） */
   reorderRoots(orderedIds: string[]): Promise<IpcResult<void>>;
   // 扫描（懒扫描：选中未扫过的根才触发；rootId + scanId 标识扫描代际）
-  scanStart(rootId: string, rootPath: string, scanId: string): Promise<IpcResult<{ rootId: string; rootPath: string; scanId: string }>>;
+  scanStart(
+    rootId: string,
+    rootPath: string,
+    scanId: string
+  ): Promise<IpcResult<{ rootId: string; rootPath: string; scanId: string }>>;
   scanCancel(): Promise<IpcResult<void>>;
   onScanProgress(cb: (batch: ScanBatch) => void): () => void;
   onScanDone(cb: (payload: { rootId: string; rootPath: string; scanId: string; stats: ScanStats }) => void): () => void;
@@ -279,7 +285,7 @@ export interface PhotoTagApi {
   onThumbReady(cb: (thumb: ThumbnailResult) => void): () => void;
   // 图片信息（P1）
   getImageInfo(absPath: string): Promise<IpcResult<ImageInfo>>;
-  // 自动更新（electron-updater + GitHub Releases）
+  // 自动更新（tauri-plugin-updater + GitHub Releases）
   checkUpdate(): Promise<IpcResult<UpdateStatus>>;
   downloadUpdate(): Promise<IpcResult<UpdateStatus>>;
   installUpdate(): Promise<IpcResult<UpdateStatus>>;

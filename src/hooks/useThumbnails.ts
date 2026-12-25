@@ -9,7 +9,10 @@ import type { ThumbnailResult } from '../../shared/types';
  * - 命中内存缓存跳过；订阅 thumb:ready 增量更新
  * - 同时按需批量读取可视区图片的 XMP 标签（Q7：点击目录/预览时才读取）
  */
-export function useThumbnails(absPaths: string[], versions?: Map<string, string>): {
+export function useThumbnails(
+  absPaths: string[],
+  versions?: Map<string, string>
+): {
   thumbnails: Map<string, ThumbnailResult>;
 } {
   const [thumbnails, setThumbnails] = useState<Map<string, ThumbnailResult>>(new Map());

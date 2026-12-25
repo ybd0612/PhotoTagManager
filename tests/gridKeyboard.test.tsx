@@ -30,7 +30,7 @@ const apiMock = {
   readBulkTags: vi.fn(async () => ok([])),
   revealFileInExplorer: vi.fn(async () => ok(undefined)),
   trashFiles: vi.fn(async () => ok({ trashed: [], failed: [] })),
-  copyFileToClipboard: vi.fn(async () => ok(undefined))
+  copyFileToClipboard: vi.fn(async () => ok(undefined)),
 };
 const api = apiMock as unknown as PhotoTagApi;
 
@@ -44,7 +44,7 @@ function makeImage(name: string): ImageFile {
     size: 1024,
     mtimeMs: 1,
     dirRelPath: '',
-    tags: []
+    tags: [],
   };
 }
 
@@ -78,7 +78,7 @@ beforeEach(() => {
     selectionAnchorAbsPath: null,
     preview: null,
     nameQuery: '',
-    tagFilter: { tags: [], mode: 'AND' }
+    tagFilter: { tags: [], mode: 'AND' },
   });
 });
 

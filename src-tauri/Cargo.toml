@@ -1,0 +1,61 @@
+[package]
+name = "photo-tag-manager"
+version = "0.1.6"
+description = "图片管家 PhotoTagManager - Windows 本机图片管理工具（Tauri v2 + Rust + React）"
+authors = ["Ybond"]
+license = "MIT"
+edition = "2021"
+rust-version = "1.94"
+
+[lib]
+# Tauri 约定：业务逻辑放 lib，main.rs 只做入口；后续单测可直接对 lib 里的服务层写 #[test]
+name = "photo_tag_manager_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# 核心：托盘（tray-icon）、PNG 图标（image-png）、asset:// 协议（protocol-asset，缩略图/大图经它流式加载，不走 Base64 IPC）
+tauri = { version = "2", features = ["tray-icon", "image-png", "protocol-asset"] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-log = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+# 自动更新：system-proxy 让「留空代理」时跟随 Windows 系统代理（与 Electron 版口径一致）
+tauri-plugin-updater = { version = "2", features = ["system-proxy"] }
+
+# 序列化与统一错误：Step 3 的 #[tauri::command] 与 IpcResult 信封共用
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+log = "0.4"
+
+# 文件遍历与元数据（扫描用自实现迭代栈 DFS，不引 walkdir）
+filetime = "0.2"
+sha1 = "0.10"
+
+# 图片解码与缩略图（image 自带 Lanczos3 缩放，不再单引 fast_image_resize）
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp", "tiff"] }
+kamadak-exif = "0.6"
+crc32fast = "1"
+# 缩略图独立线程池（不用全局池，避免与扫描抢线程导致内存尖峰）
+rayon = "1"
+
+# Windows 剪贴板（CF_HDROP 复制文件）
+trash = "5"
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+] }
+
+[profile.release]
+# 面向桌面分发：体积小、热路径（缩略图解码/缩放）保留优化
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"

@@ -1,15 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  Box,
-  Button,
-  Chip,
-  IconButton,
-  InputAdornment,
-  Stack,
-  TextField,
-  Tooltip,
-  Typography
-} from '@mui/material';
+import { Box, Button, Chip, IconButton, InputAdornment, Stack, TextField, Tooltip, Typography } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
@@ -116,7 +106,7 @@ export function PreviewOverlay(): JSX.Element | null {
     setZoom(next);
     setOffset({
       x: px - (px - offsetRef.current.x) * ratio,
-      y: py - (py - offsetRef.current.y) * ratio
+      y: py - (py - offsetRef.current.y) * ratio,
     });
   };
 
@@ -199,7 +189,14 @@ export function PreviewOverlay(): JSX.Element | null {
         if (nestedDialog) return;
         e.preventDefault();
         askRename(preview.image);
-      } else if (!editable && !nestedDialog && !e.ctrlKey && !e.altKey && !e.metaKey && (e.key === 't' || e.key === 'T')) {
+      } else if (
+        !editable &&
+        !nestedDialog &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        !e.metaKey &&
+        (e.key === 't' || e.key === 'T')
+      ) {
         // T：光标直接进标签框，打完回车即可
         e.preventDefault();
         tagInputRef.current?.focus();
@@ -227,10 +224,7 @@ export function PreviewOverlay(): JSX.Element | null {
   const dirPath = lastSep === -1 ? '' : image.absPath.slice(0, lastSep + 1);
   const fileName = lastSep === -1 ? image.absPath : image.absPath.slice(lastSep + 1);
 
-  const applyWrite = async (
-    nextTags: string[],
-    request: { add?: string[]; remove?: string[] }
-  ): Promise<void> => {
+  const applyWrite = async (nextTags: string[], request: { add?: string[]; remove?: string[] }): Promise<void> => {
     const prev = tagCache.get(image.absPath) ?? image.tags ?? [];
     setTagsForPath(image.absPath, nextTags);
     try {
@@ -268,11 +262,10 @@ export function PreviewOverlay(): JSX.Element | null {
       // 留在 MUI 模态带上：预览里弹出的右键菜单、回收站确认框都是 portal 挂 body、
       // 按这个带（1300）画的，覆盖层一旦抬到它之上就把自家浮层一起压住。
       // 右上角窗口控件由 WindowControls 在预览开着时显式隐藏，不靠这里的层级压它。
-      // no-drag 是必须的：主顶栏 .ptm-titlebar 把窗口顶部 0..44px 登记成了拖拽带，而**层级高不等于能命中**——
-      // 覆盖层不把自己减出去，落在带里的那排按钮（上一张 / 定位 / 复制 / 关闭）真实鼠标点击就会被当成
-      // "拖动窗口"吞掉（2026-09-30 实测：只有恰好压在顶栏「设置」那颗 no-drag 洞上的「下一张」侥幸能点）。
+      // 拖拽区在 Tauri 下按元素属性判定，且只认带属性的标题栏自身及其子树；
+      // 覆盖层不是标题栏后代、也不挂该属性，所以落在顶栏那排按钮上的点击不会被当成拖窗口吞掉。
       // 代价是预览开着时整窗不让拖，这符合全屏模态的惯例。
-      sx={{ bgcolor: 'rgb(2,6,23)', color: 'white', zIndex: (theme) => theme.zIndex.modal, WebkitAppRegion: 'no-drag' }}
+      sx={{ bgcolor: 'rgb(2,6,23)', color: 'white', zIndex: (theme) => theme.zIndex.modal }}
     >
       {/* 顶栏 */}
       <Stack
@@ -308,12 +301,20 @@ export function PreviewOverlay(): JSX.Element | null {
         </Tooltip>
         <Stack direction="row" spacing={0.5} sx={{ minWidth: 0 }}>
           <Tooltip title="在资源管理器中定位">
-            <IconButton aria-label="在资源管理器中定位" sx={{ color: 'white' }} onClick={() => void revealInExplorer(image.absPath)}>
+            <IconButton
+              aria-label="在资源管理器中定位"
+              sx={{ color: 'white' }}
+              onClick={() => void revealInExplorer(image.absPath)}
+            >
               <FolderOpenIcon />
             </IconButton>
           </Tooltip>
           <Tooltip title="复制文件">
-            <IconButton aria-label="复制文件" sx={{ color: 'white' }} onClick={() => void copyFileToClipboard(image.absPath)}>
+            <IconButton
+              aria-label="复制文件"
+              sx={{ color: 'white' }}
+              onClick={() => void copyFileToClipboard(image.absPath)}
+            >
               <ContentCopyIcon />
             </IconButton>
           </Tooltip>
@@ -342,7 +343,7 @@ export function PreviewOverlay(): JSX.Element | null {
               startX: e.clientX,
               startY: e.clientY,
               ox: offsetRef.current.x,
-              oy: offsetRef.current.y
+              oy: offsetRef.current.y,
             };
             e.preventDefault();
           }
@@ -354,9 +355,15 @@ export function PreviewOverlay(): JSX.Element | null {
           <Stack alignItems="center" spacing={1} role="alert">
             <Typography>图片加载失败</Typography>
             <Stack direction="row" spacing={1}>
-              <Button color="inherit" variant="outlined" onClick={() => setImageError(false)}>重试</Button>
-              <Button color="inherit" onClick={() => previewStep(1)}>跳过</Button>
-              <Button color="inherit" onClick={handleClose}>关闭</Button>
+              <Button color="inherit" variant="outlined" onClick={() => setImageError(false)}>
+                重试
+              </Button>
+              <Button color="inherit" onClick={() => previewStep(1)}>
+                跳过
+              </Button>
+              <Button color="inherit" onClick={handleClose}>
+                关闭
+              </Button>
             </Stack>
           </Stack>
         ) : (
@@ -369,7 +376,7 @@ export function PreviewOverlay(): JSX.Element | null {
             className="max-h-full max-w-full object-contain"
             style={{
               transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom})`,
-              transition: 'transform 0.06s linear'
+              transition: 'transform 0.06s linear',
             }}
           />
         )}
@@ -383,7 +390,7 @@ export function PreviewOverlay(): JSX.Element | null {
               bgcolor: overlay.chip,
               px: 1,
               py: 0.25,
-              borderRadius: px(tokens.radius.sm)
+              borderRadius: px(tokens.radius.sm),
             }}
           >
             {Math.round(zoom * 100)}% · 双击还原
@@ -456,10 +463,10 @@ export function PreviewOverlay(): JSX.Element | null {
               // focus 必须肉眼可辨：这块面板整层都是近黑底，只靠主题默认描边看不出光标在哪
               '& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline': {
                 borderColor: overlay.focus,
-                borderWidth: 2
+                borderWidth: 2,
               },
               // 显式 opacity:1：MUI 给 ::placeholder 另压了一层透明度，不写会被二次衰减
-              '& input::placeholder': { color: overlay.fieldPlaceholder, opacity: 1 }
+              '& input::placeholder': { color: overlay.fieldPlaceholder, opacity: 1 },
             }}
             InputProps={{
               endAdornment: (
@@ -468,7 +475,7 @@ export function PreviewOverlay(): JSX.Element | null {
                     <AddIcon fontSize="small" />
                   </IconButton>
                 </InputAdornment>
-              )
+              ),
             }}
           />
         </Stack>

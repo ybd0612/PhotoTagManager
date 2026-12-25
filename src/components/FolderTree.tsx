@@ -1,5 +1,16 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { Box, Chip, Divider, IconButton, ListSubheader, Menu, MenuItem, Stack, Tooltip, Typography } from '@mui/material';
+import {
+  Box,
+  Chip,
+  Divider,
+  IconButton,
+  ListSubheader,
+  Menu,
+  MenuItem,
+  Stack,
+  Tooltip,
+  Typography,
+} from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
@@ -47,7 +58,13 @@ export function FolderTree({ rootActions }: { rootActions: RootActions }): JSX.E
   const setSnackbar = useAppStore((s) => s.setSnackbar);
 
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
-  const [menu, setMenu] = useState<{ rootId: string; relPath: string; isRoot: boolean; mouseX: number; mouseY: number } | null>(null);
+  const [menu, setMenu] = useState<{
+    rootId: string;
+    relPath: string;
+    isRoot: boolean;
+    mouseX: number;
+    mouseY: number;
+  } | null>(null);
   /** 正在拖的根id；null = 没在拖。子目录行永不进入这里 */
   const [dragRootId, setDragRootId] = useState<string | null>(null);
   /** 当前落点提示：插到哪个根的前/后；null = 无落点 */
@@ -73,7 +90,7 @@ export function FolderTree({ rootActions }: { rootActions: RootActions }): JSX.E
         rootDirectCounts,
         expanded,
         selectedRootId,
-        selectedDir
+        selectedDir,
       }),
     [roots, treesByRoot, hiddenSet, rootDirectCounts, expanded, selectedRootId, selectedDir]
   );
@@ -261,22 +278,24 @@ export function FolderTree({ rootActions }: { rootActions: RootActions }): JSX.E
     setDropHint((prev) => (prev && prev.rootId === row.rootId ? null : prev));
   };
 
-  const handleDrop = (row: TreeRow) => (event: React.DragEvent<HTMLElement>): void => {
-    if (dragRootId === null || !row.isRoot) return;
-    event.preventDefault();
-    const fromId = dragRootId;
-    // 落点优先用提示线算出的结果；提示线没画出来（指针压边）时退回按位置推算
-    const position =
-      dropHint && dropHint.rootId === row.rootId
-        ? dropHint.position
-        : (() => {
-            const rect = event.currentTarget.getBoundingClientRect();
-            return event.clientY - rect.top < rect.height / 2 ? 'before' : 'after';
-          })();
-    setDragRootId(null);
-    setDropHint(null);
-    void applyRootOrder(reorderRootsByDrop(roots, fromId, row.rootId, position));
-  };
+  const handleDrop =
+    (row: TreeRow) =>
+    (event: React.DragEvent<HTMLElement>): void => {
+      if (dragRootId === null || !row.isRoot) return;
+      event.preventDefault();
+      const fromId = dragRootId;
+      // 落点优先用提示线算出的结果；提示线没画出来（指针压边）时退回按位置推算
+      const position =
+        dropHint && dropHint.rootId === row.rootId
+          ? dropHint.position
+          : (() => {
+              const rect = event.currentTarget.getBoundingClientRect();
+              return event.clientY - rect.top < rect.height / 2 ? 'before' : 'after';
+            })();
+      setDragRootId(null);
+      setDropHint(null);
+      void applyRootOrder(reorderRootsByDrop(roots, fromId, row.rootId, position));
+    };
 
   /** 拖拽收尾：dragend 在任何路径都会来（含落在树外被取消），统一清干净，别留残影 */
   const handleDragEnd = (): void => {
@@ -359,7 +378,13 @@ export function FolderTree({ rootActions }: { rootActions: RootActions }): JSX.E
             onSelect={() => void handleSelectRow(row)}
             onContextMenu={(e) => {
               e.preventDefault();
-              setMenu({ rootId: row.rootId, relPath: row.relPath, isRoot: row.isRoot, mouseX: e.clientX, mouseY: e.clientY });
+              setMenu({
+                rootId: row.rootId,
+                relPath: row.relPath,
+                isRoot: row.isRoot,
+                mouseX: e.clientX,
+                mouseY: e.clientY,
+              });
             }}
             onRename={() => {
               const root = rootById.get(row.rootId);
@@ -391,12 +416,10 @@ export function FolderTree({ rootActions }: { rootActions: RootActions }): JSX.E
           <FolderOpenIcon fontSize="small" sx={{ mr: 1 }} />
           在资源管理器中打开
         </MenuItem>
-        {(menu !== null && (!menu.isRoot || unhideTargets.length > 0)) && (
+        {menu !== null && (!menu.isRoot || unhideTargets.length > 0) && (
           <>
             <Divider />
-            {menu !== null && !menu.isRoot && (
-              <MenuItem onClick={() => handleMenuAction('hide')}>隐藏文件夹</MenuItem>
-            )}
+            {menu !== null && !menu.isRoot && <MenuItem onClick={() => handleMenuAction('hide')}>隐藏文件夹</MenuItem>}
             {menu !== null && unhideTargets.length === 1 && (
               <MenuItem onClick={() => void handleUnhide(menu.rootId, unhideTargets[0])}>取消隐藏</MenuItem>
             )}
@@ -484,7 +507,7 @@ function TreeRowItem({
   onDragLeave,
   onDrop,
   onDragEnd,
-  registerRef
+  registerRef,
 }: TreeRowItemProps): JSX.Element {
   const ariaLabel = row.isRoot
     ? scanned
@@ -528,7 +551,7 @@ function TreeRowItem({
           : {
               '&:hover': { bgcolor: 'action.hover' },
               '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' },
-              ...(row.rootSelected ? { bgcolor: 'action.selected' } : {})
+              ...(row.rootSelected ? { bgcolor: 'action.selected' } : {}),
             }
       }
     >
@@ -538,7 +561,13 @@ function TreeRowItem({
           // 展开态必须一直可见（否则收不回去）；折叠态与行内操作同一套显示规则：
           // 只认悬停与键盘聚焦，不认鼠标点选带来的焦点
           className={`!min-w-0 shrink-0 ${row.expanded ? 'opacity-100' : 'ptm-row-actions'}`}
-          sx={{ width: 26, height: 26, padding: 1, transform: row.expanded ? 'rotate(90deg)' : undefined, transition: 'opacity 120ms, transform 120ms' }}
+          sx={{
+            width: 26,
+            height: 26,
+            padding: 1,
+            transform: row.expanded ? 'rotate(90deg)' : undefined,
+            transition: 'opacity 120ms, transform 120ms',
+          }}
           aria-label={row.expanded ? `收起${row.name}` : `展开${row.name}`}
           aria-expanded={row.expanded}
           onClick={(e) => {
@@ -551,7 +580,11 @@ function TreeRowItem({
       ) : (
         <Box className="shrink-0" sx={{ width: 26 }} />
       )}
-      {row.isRoot ? <PhotoLibraryIcon fontSize="small" className="shrink-0" /> : <FolderIcon fontSize="small" className="shrink-0" />}
+      {row.isRoot ? (
+        <PhotoLibraryIcon fontSize="small" className="shrink-0" />
+      ) : (
+        <FolderIcon fontSize="small" className="shrink-0" />
+      )}
       <Box className="min-w-0 flex-1">
         <Typography noWrap variant="body2" sx={row.isRoot ? { fontWeight: 600 } : undefined} title={row.name}>
           {row.name}

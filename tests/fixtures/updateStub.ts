@@ -13,6 +13,6 @@ export function updateStub(status: UpdateStatus = { state: 'idle' }): UpdateCont
     check: noop,
     download: noop,
     install: () => undefined,
-    runPrimary: () => undefined
+    runPrimary: () => undefined,
   };
 }

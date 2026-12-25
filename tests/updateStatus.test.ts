@@ -12,7 +12,7 @@ const ALL_STATES: UpdateStatus[] = [
   { state: 'downloading', percent: 42 },
   { state: 'downloaded', version: '0.2.0', percent: 100 },
   { state: 'error', message: '更新失败：网络不通' },
-  { state: 'dev-mode' }
+  { state: 'dev-mode' },
 ];
 
 describe('更新状态派生', () => {
@@ -41,8 +41,6 @@ describe('更新状态派生', () => {
   });
 
   it('错误文案原样透出主进程给的原因，不吞掉', () => {
-    expect(updateStatusLabel({ state: 'error', message: '更新失败：ENOENT app-update.yml' })).toContain(
-      'ENOENT'
-    );
+    expect(updateStatusLabel({ state: 'error', message: '更新失败：ENOENT app-update.yml' })).toContain('ENOENT');
   });
 });

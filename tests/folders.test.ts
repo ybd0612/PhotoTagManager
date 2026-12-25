@@ -18,13 +18,13 @@ function node(relPath: string, hidden = false, children: FolderNode[] = []): Fol
     totalCount: 1 + children.reduce((sum, c) => sum + c.totalCount, 0),
     hidden,
     childrenLoaded: true,
-    children
+    children,
   };
 }
 
 const tree: FolderNode[] = [
   node('2024', true, [node('2024/01'), node('2024/02')]),
-  node('2025', false, [node('2025/03')])
+  node('2025', false, [node('2025/03')]),
 ];
 
 describe('collectDirAndDescendants 隐藏剪枝', () => {
@@ -59,7 +59,7 @@ function image(dirRelPath: string, name: string): ImageFile {
     size: 1,
     mtimeMs: 1,
     dirRelPath,
-    tags: []
+    tags: [],
   };
 }
 
@@ -75,13 +75,8 @@ function scannedRoot(): void {
     kind: 'data',
     batchIndex: 0,
     folders: [node('2024', false, [node('2024/01')]), node('2025')],
-    images: [
-      image('', 'root.jpg'),
-      image('2024', 'a.jpg'),
-      image('2024/01', 'b.jpg'),
-      image('2025', 'c.jpg')
-    ],
-    stats: { scannedFiles: 4, imageCount: 4, totalFiles: 4, done: true }
+    images: [image('', 'root.jpg'), image('2024', 'a.jpg'), image('2024/01', 'b.jpg'), image('2025', 'c.jpg')],
+    stats: { scannedFiles: 4, imageCount: 4, totalFiles: 4, done: true },
   };
   useAppStore.getState().mergeScanBatch(batch);
 }
@@ -100,18 +95,13 @@ describe('hideFolderLocal 与内容视图联动', () => {
       selectedImages: new Set(),
       activeScanIds: new Map(),
       scanStateByRoot: new Map(),
-      scanStatsByRoot: new Map()
+      scanStatsByRoot: new Map(),
     });
   });
 
   it('隐藏后该目录及其子树从可见汇总中消失', () => {
     scannedRoot();
-    expect(collectDirAndDescendants(useAppStore.getState().tree, '')).toEqual([
-      '',
-      '2024',
-      '2024/01',
-      '2025'
-    ]);
+    expect(collectDirAndDescendants(useAppStore.getState().tree, '')).toEqual(['', '2024', '2024/01', '2025']);
     useAppStore.getState().hideFolderLocal('r1', '2024');
     expect(collectDirAndDescendants(useAppStore.getState().tree, '')).toEqual(['', '2025']);
   });
@@ -158,7 +148,7 @@ describe('listHiddenUnder 子树隐藏项清点', () => {
     rootKey('r1', '2024-旅行'),
     rootKey('r1', '2024/01/上午'),
     rootKey('r1', '2025'),
-    rootKey('r2', '2024')
+    rootKey('r2', '2024'),
   ]);
 
   it('右键目录：只列真后代，既不含自身也不收同前缀的兄弟目录', () => {
@@ -172,13 +162,7 @@ describe('listHiddenUnder 子树隐藏项清点', () => {
   });
 
   it('根行（relPath 为空）返回该根全部隐藏项，按层级浅→深', () => {
-    expect(listHiddenUnder(hidden, 'r1', '')).toEqual([
-      '2024',
-      '2024-旅行',
-      '2025',
-      '2024/01',
-      '2024/01/上午'
-    ]);
+    expect(listHiddenUnder(hidden, 'r1', '')).toEqual(['2024', '2024-旅行', '2025', '2024/01', '2024/01/上午']);
   });
 
   it('子树里没有隐藏项时返回空数组——菜单据此整块不渲染「取消隐藏」', () => {

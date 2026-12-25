@@ -17,19 +17,19 @@ function node(relPath: string, opts: { hidden?: boolean; children?: FolderNode[]
     totalCount: 1 + children.reduce((sum, c) => sum + c.totalCount, 0),
     hidden: opts.hidden ?? false,
     childrenLoaded: true,
-    children
+    children,
   };
 }
 
 const roots: RootEntry[] = [
   { id: 'r1', path: 'C:/截图', alias: '截图', addedAt: 1 },
-  { id: 'r2', path: 'D:/资料', alias: '资料', addedAt: 2 }
+  { id: 'r2', path: 'D:/资料', alias: '资料', addedAt: 2 },
 ];
 
 // r1 的顶层目录与根别名同名（正是整改前的混淆点），r2 下也有同名 relPath
 const treesByRoot = new Map<string, FolderNode[]>([
   ['r1', [node('截图', { children: [node('截图/2024')] }), node('其他')]],
-  ['r2', [node('截图', { children: [node('截图/0626')] })]]
+  ['r2', [node('截图', { children: [node('截图/0626')] })]],
 ]);
 
 function rows(overrides: Partial<Parameters<typeof buildTreeRows>[0]> = {}) {
@@ -41,7 +41,7 @@ function rows(overrides: Partial<Parameters<typeof buildTreeRows>[0]> = {}) {
     expanded: {},
     selectedRootId: 'r1',
     selectedDir: '',
-    ...overrides
+    ...overrides,
   });
 }
 
@@ -62,14 +62,14 @@ describe('buildTreeRows 合并树结构', () => {
       'r1:截图',
       'r1:截图/2024',
       'r1:其他',
-      'r2:'
+      'r2:',
     ]);
     // 换选 r2 后 r1 默认折叠：这里显式展开 r1 两跳，才能对比出 r2 的展开只带自己的子树
     expect(
       keys(
         rows({
           selectedRootId: 'r2',
-          expanded: { [rootKey('r1', '')]: true, [rootKey('r1', '截图')]: true, [rootKey('r2', '截图')]: true }
+          expanded: { [rootKey('r1', '')]: true, [rootKey('r1', '截图')]: true, [rootKey('r2', '截图')]: true },
         })
       )
     ).toEqual(['r1:', 'r1:截图', 'r1:截图/2024', 'r1:其他', 'r2:', 'r2:截图', 'r2:截图/0626']);
@@ -98,24 +98,28 @@ describe('buildTreeRows 合并树结构', () => {
     // 真机场景：某根 3,392 张图片全在根目录本身、无子目录，旧口径会显示 0 张
     const flat = buildTreeRows({
       roots,
-      treesByRoot: new Map([['r1', []], ['r2', []]]),
+      treesByRoot: new Map([
+        ['r1', []],
+        ['r2', []],
+      ]),
       hiddenSet: new Set(),
       expanded: {},
       selectedRootId: 'r1',
       selectedDir: '',
-      rootDirectCounts: new Map([['r1', 3392]])
+      rootDirectCounts: new Map([['r1', 3392]]),
     });
     expect(flat[0]).toMatchObject({ totalCount: 3392, hasChildren: false });
     expect(rows().find((r) => r.rootId === 'r1')?.totalCount).toBe(3);
-    expect(
-      rows({ rootDirectCounts: new Map([['r1', 2]]) }).find((r) => r.rootId === 'r1')?.totalCount
-    ).toBe(5);
+    expect(rows({ rootDirectCounts: new Map([['r1', 2]]) }).find((r) => r.rootId === 'r1')?.totalCount).toBe(5);
   });
 
   it('唯一子目录隐藏后根不再有展开箭头', () => {
     const onlyHidden = buildTreeRows({
       roots,
-      treesByRoot: new Map([['r1', [node('a')]], ['r2', []]]),
+      treesByRoot: new Map([
+        ['r1', [node('a')]],
+        ['r2', []],
+      ]),
       hiddenSet: new Set([rootKey('r1', 'a')]),
       rootDirectCounts: new Map(),
       expanded: {},
@@ -137,7 +141,7 @@ function image(absPath: string): ImageFile {
     size: 1,
     mtimeMs: 1,
     dirRelPath: '',
-    tags: []
+    tags: [],
   };
 }
 
@@ -145,7 +149,7 @@ describe('countImagesInDirs 按根分桶', () => {
   const imagesByDir = new Map<string, ImageFile[]>([
     [rootKey('r1', ''), [image('a.jpg'), image('b.jpg')]],
     [rootKey('r1', '截图'), [image('截图/c.jpg')]],
-    [rootKey('r2', ''), [image('d.jpg')]]
+    [rootKey('r2', ''), [image('d.jpg')]],
   ]);
 
   it('只累加所属根的图片，不串到另一个根', () => {

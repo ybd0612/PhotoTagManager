@@ -16,13 +16,5 @@
     "outDir": "out/tsc-node",
     "rootDir": "."
   },
-  "include": [
-    "electron",
-    "shared",
-    "tests/scan.test.ts",
-    "tests/xmp.test.ts",
-    "tests/ai/**/*.test.ts",
-    "electron.vite.config.ts",
-    "vitest.config.ts"
-  ]
+  "include": ["shared", "vite.config.ts", "vitest.config.ts"]
 }

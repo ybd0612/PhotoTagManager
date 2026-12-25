@@ -14,7 +14,7 @@ import {
   ToggleButton,
   ToggleButtonGroup,
   Tooltip,
-  Typography
+  Typography,
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import FilterAltIcon from '@mui/icons-material/FilterAlt';
@@ -141,7 +141,7 @@ export function TagFilterBar(): JSX.Element {
                     <CloseIcon fontSize="small" />
                   </IconButton>
                 </InputAdornment>
-              ) : null
+              ) : null,
             }}
           />
           <Stack direction="row" alignItems="center" spacing={0.75} className="shrink-0" sx={{ flexWrap: 'nowrap' }}>
@@ -154,9 +154,15 @@ export function TagFilterBar(): JSX.Element {
               value={sortKey}
               onChange={(_e, value: SortKey | null) => value && setSort(value)}
             >
-              <ToggleButton value="name" sx={{ px: 1.25, py: 0.25 }}>名称</ToggleButton>
-              <ToggleButton value="time" sx={{ px: 1.25, py: 0.25 }}>时间</ToggleButton>
-              <ToggleButton value="size" sx={{ px: 1.25, py: 0.25 }}>大小</ToggleButton>
+              <ToggleButton value="name" sx={{ px: 1.25, py: 0.25 }}>
+                名称
+              </ToggleButton>
+              <ToggleButton value="time" sx={{ px: 1.25, py: 0.25 }}>
+                时间
+              </ToggleButton>
+              <ToggleButton value="size" sx={{ px: 1.25, py: 0.25 }}>
+                大小
+              </ToggleButton>
             </ToggleButtonGroup>
             <Tooltip title={sortDir === 'asc' ? '当前升序，点击改降序' : '当前降序，点击改升序'}>
               <Button
@@ -227,9 +233,15 @@ export function TagFilterBar(): JSX.Element {
               value={thumbSize}
               onChange={(_e, value: ThumbSize | null) => value && setThumbSize(value)}
             >
-              <ToggleButton value="small" sx={{ px: 1.25, py: 0.25 }}>小</ToggleButton>
-              <ToggleButton value="medium" sx={{ px: 1.25, py: 0.25 }}>中</ToggleButton>
-              <ToggleButton value="large" sx={{ px: 1.25, py: 0.25 }}>大</ToggleButton>
+              <ToggleButton value="small" sx={{ px: 1.25, py: 0.25 }}>
+                小
+              </ToggleButton>
+              <ToggleButton value="medium" sx={{ px: 1.25, py: 0.25 }}>
+                中
+              </ToggleButton>
+              <ToggleButton value="large" sx={{ px: 1.25, py: 0.25 }}>
+                大
+              </ToggleButton>
             </ToggleButtonGroup>
           </Stack>
         </Stack>

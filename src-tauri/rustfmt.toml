@@ -1,0 +1,5 @@
+# Rust 统一格式化配置（cargo fmt 读取 src-tauri/rustfmt.toml 或工作区根）
+edition = "2021"
+max_width = 100
+use_small_heuristics = "Default"
+newline_style = "Unix"

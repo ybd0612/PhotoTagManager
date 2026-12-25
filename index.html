@@ -3,10 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta
-      http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: ptm-file: file:; connect-src 'self' ws:"
-    />
+    <!-- CSP 由 Tauri 的 tauri.conf.json（app.security.csp / devCsp）统一注入，这里不再重复声明 -->
     <title>图片管家 PhotoTagManager</title>
   </head>
   <body>

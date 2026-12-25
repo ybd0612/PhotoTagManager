@@ -23,7 +23,7 @@ function folder(relPath: string): FolderNode {
     totalCount: 1,
     hidden: false,
     childrenLoaded: true,
-    children: []
+    children: [],
   };
 }
 
@@ -37,7 +37,7 @@ function image(dirRelPath: string, name: string): ImageFile {
     size: 1,
     mtimeMs: 1,
     dirRelPath,
-    tags: []
+    tags: [],
   };
 }
 
@@ -45,7 +45,7 @@ const rootActions = {
   addRoot: vi.fn(async () => undefined),
   selectRoot: vi.fn(async () => undefined),
   openRename: vi.fn(),
-  openRemove: vi.fn()
+  openRemove: vi.fn(),
 } as unknown as RootActions;
 
 function state() {
@@ -63,12 +63,12 @@ beforeEach(() => {
     imagesByDir: new Map([
       [rootKey('r1', ''), [image('', 'a.jpg')]],
       [rootKey('r1', '2024'), [image('2024', 'b.jpg')]],
-      [rootKey('r1', '2025'), [image('2025', 'c.jpg')]]
+      [rootKey('r1', '2025'), [image('2025', 'c.jpg')]],
     ]),
     hiddenSet: new Set(),
     scannedRoots: new Set(['r1']),
     scanStateByRoot: new Map([['r1', 'done']]),
-    snackbar: null
+    snackbar: null,
   });
 });
 

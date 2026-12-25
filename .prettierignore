@@ -1,0 +1,10 @@
+node_modules/
+dist-web/
+out/
+src-tauri/
+.qoder/
+.workbuddy/
+.neuralmemory/
+.scratch/
+package-lock.json
+NOTICE

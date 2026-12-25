@@ -19,21 +19,21 @@ module.exports = {
         hairline: 'var(--ptm-hairline)',
         success: 'var(--ptm-success)',
         warning: 'var(--ptm-warning)',
-        danger: 'var(--ptm-danger)'
+        danger: 'var(--ptm-danger)',
       },
       borderRadius: {
         card: 'var(--ptm-r-md)',
         control: 'var(--ptm-r-sm)',
-        sheet: 'var(--ptm-r-lg)'
+        sheet: 'var(--ptm-r-lg)',
       },
       boxShadow: {
-        pop: 'var(--ptm-shadow-pop)'
-      }
-    }
+        pop: 'var(--ptm-shadow-pop)',
+      },
+    },
   },
   plugins: [],
   // 关闭 preflight，避免与 MUI CssBaseline 冲突
   corePlugins: {
-    preflight: false
-  }
+    preflight: false,
+  },
 };

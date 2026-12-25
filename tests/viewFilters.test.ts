@@ -14,7 +14,7 @@ function img(name: string, over: Partial<ImageFile> = {}): ImageFile {
     mtimeMs: 1000,
     dirRelPath: '',
     tags: [],
-    ...over
+    ...over,
   };
 }
 
@@ -50,7 +50,7 @@ describe('utils/viewFilters.sortImages —— 排序', () => {
     ['time', 'asc', ['a.jpg', 'c.jpg', 'b.jpg']],
     ['time', 'desc', ['b.jpg', 'c.jpg', 'a.jpg']],
     ['size', 'asc', ['b.jpg', 'c.jpg', 'a.jpg']],
-    ['size', 'desc', ['a.jpg', 'c.jpg', 'b.jpg']]
+    ['size', 'desc', ['a.jpg', 'c.jpg', 'b.jpg']],
   ])('%s / %s', (key, dir, want) => {
     expect(sortImages(list, key, dir).map((i) => i.name)).toEqual(want);
   });

@@ -11,7 +11,7 @@ import {
   Snackbar,
   Stack,
   Tooltip,
-  Typography
+  Typography,
 } from '@mui/material';
 import FolderOpenIcon from '@mui/icons-material/FolderOpen';
 import StopCircleIcon from '@mui/icons-material/StopCircle';
@@ -213,10 +213,14 @@ export function AppLayout(): JSX.Element {
   const updateNoticeAction = updatePrimaryAction(update.status);
   return (
     <Box className="flex h-full flex-col bg-canvas">
-      {/* 顶部工具栏：同时是窗口标题栏（拖拽区与右侧控件避让见 index.css 的 .ptm-titlebar） */}
+      {/* 顶部工具栏：同时是窗口标题栏。
+          拖拽区走 Tauri 的 data-tauri-drag-region：WebView2 不认 -webkit-app-region，
+          由 Tauri 注入的脚本按元素属性判定——"deep" 表示命中子树内任意非可点元素都算拖拽，
+          按钮/输入框等可点元素自动排除（见 src-tauri 的 drag.js 判定逻辑）。 */}
       <Paper
         component="header"
         className="ptm-titlebar flex h-11 shrink-0 items-center justify-between border-b border-hairline bg-chrome pl-4"
+        data-tauri-drag-region="deep"
         // 通栏与上下板块相接，四角必须直；写在 sx 里才压得住 MUI Paper 的默认圆角
         sx={{ bgcolor: 'var(--ptm-chrome-bg)', borderRadius: 0 }}
       >
@@ -244,7 +248,13 @@ export function AppLayout(): JSX.Element {
             </>
           )}
           <Tooltip title="设置">
-            <IconButton onClick={() => { setSettingsTab('general'); setSettingsOpen(true); }} aria-label="设置">
+            <IconButton
+              onClick={() => {
+                setSettingsTab('general');
+                setSettingsOpen(true);
+              }}
+              aria-label="设置"
+            >
               <SettingsIcon />
             </IconButton>
           </Tooltip>
@@ -274,7 +284,7 @@ export function AppLayout(): JSX.Element {
             <Paper
               className="ptm-tree-inner flex h-full flex-col overflow-hidden border-r border-hairline bg-chrome"
               // 通栏与上下板块相接，四角必须直；写在 sx 里才压得住 MUI Paper 的默认圆角
-        sx={{ bgcolor: 'var(--ptm-chrome-bg)', borderRadius: 0 }}
+              sx={{ bgcolor: 'var(--ptm-chrome-bg)', borderRadius: 0 }}
             >
               <FolderTree rootActions={rootActions} />
             </Paper>
@@ -303,7 +313,7 @@ export function AppLayout(): JSX.Element {
                   bgcolor: 'background.paper',
                   color: 'text.secondary',
                   boxShadow: 1,
-                  '&:hover': { bgcolor: 'action.hover', color: 'text.primary' }
+                  '&:hover': { bgcolor: 'action.hover', color: 'text.primary' },
                 }}
               >
                 {treeCollapsed ? <ChevronRightIcon fontSize="small" /> : <ChevronLeftIcon fontSize="small" />}
@@ -340,23 +350,23 @@ export function AppLayout(): JSX.Element {
               </Typography>
               <span className="shrink-0 text-ink-3">|</span>
               <ButtonBase
-                  aria-label="复制当前目录路径"
-                  onClick={() => void handleCopyDirPath()}
-                  sx={{
-                    minWidth: 0,
-                    maxWidth: 460,
-                    px: 0.75,
-                    py: 0,
-                    borderRadius: px(tokens.radius.sm),
-                    color: 'text.secondary',
-                    '&:hover': { bgcolor: 'action.hover', color: 'text.primary' }
-                  }}
-                >
-                  <Stack direction="row" spacing={0.5} alignItems="center" className="min-w-0">
-                    <Typography variant="caption" className="min-w-0" noWrap sx={{ color: 'inherit' }}>
-                      {truncatePathMiddle(selectedDirAbs, STATUS_PATH_MAX_CHARS)}
-                    </Typography>
-                  </Stack>
+                aria-label="复制当前目录路径"
+                onClick={() => void handleCopyDirPath()}
+                sx={{
+                  minWidth: 0,
+                  maxWidth: 460,
+                  px: 0.75,
+                  py: 0,
+                  borderRadius: px(tokens.radius.sm),
+                  color: 'text.secondary',
+                  '&:hover': { bgcolor: 'action.hover', color: 'text.primary' },
+                }}
+              >
+                <Stack direction="row" spacing={0.5} alignItems="center" className="min-w-0">
+                  <Typography variant="caption" className="min-w-0" noWrap sx={{ color: 'inherit' }}>
+                    {truncatePathMiddle(selectedDirAbs, STATUS_PATH_MAX_CHARS)}
+                  </Typography>
+                </Stack>
               </ButtonBase>
               <span className="shrink-0 text-ink-3">|</span>
             </>
@@ -364,12 +374,10 @@ export function AppLayout(): JSX.Element {
           <Typography variant="caption" color="text.secondary" noWrap>
             {!isBrowsingRoot && (
               <>
-                当前 {currentDirImageCount.toLocaleString()} 张
-                <span className="mx-2 text-ink-3">|</span>
+                当前 {currentDirImageCount.toLocaleString()} 张<span className="mx-2 text-ink-3">|</span>
               </>
             )}
-            共 {currentRootImageCount.toLocaleString()} 张
-            <span className="mx-2 text-ink-3">|</span>
+            共 {currentRootImageCount.toLocaleString()} 张<span className="mx-2 text-ink-3">|</span>
             已选 {selectedImages.size} 张
           </Typography>
         </Stack>
@@ -391,7 +399,7 @@ export function AppLayout(): JSX.Element {
                       ? 'error.main'
                       : currentRootScanState === 'done'
                         ? 'success.main'
-                        : 'text.secondary'
+                        : 'text.secondary',
                 }}
               >
                 {statusLabel}
@@ -423,7 +431,15 @@ export function AppLayout(): JSX.Element {
         <Paper
           elevation={3}
           data-testid="update-notice"
-          sx={{ position: 'fixed', right: 20, bottom: 44, zIndex: (theme) => theme.zIndex.snackbar, minWidth: 240, px: 2, py: 1 }}
+          sx={{
+            position: 'fixed',
+            right: 20,
+            bottom: 44,
+            zIndex: (theme) => theme.zIndex.snackbar,
+            minWidth: 240,
+            px: 2,
+            py: 1,
+          }}
         >
           <Typography variant="caption" display="block">
             {updateStatusLabel(update.status)}

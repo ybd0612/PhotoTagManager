@@ -1,13 +1,5 @@
 import { useCallback, useState } from 'react';
-import {
-  Button,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogContentText,
-  DialogTitle,
-  TextField
-} from '@mui/material';
+import { Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, TextField } from '@mui/material';
 import { call, getApi } from '../api';
 import { useAppStore } from '../store/useAppStore';
 import { startScan } from '../hooks/useScan';
@@ -132,8 +124,8 @@ export function useRootActions(): { actions: RootActions; dialogs: JSX.Element }
         setRenameValue(root.alias);
         setRenameTarget(root);
       },
-      openRemove: (root) => setRemoveTarget(root)
+      openRemove: (root) => setRemoveTarget(root),
     },
-    dialogs
+    dialogs,
   };
 }

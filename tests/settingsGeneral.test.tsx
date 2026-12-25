@@ -24,7 +24,7 @@ const api = {
   onScanDone: vi.fn(),
   onScanError: vi.fn(),
   onScanProgress: vi.fn(),
-  listHiddenFolders: vi.fn(async () => ok([]))
+  listHiddenFolders: vi.fn(async () => ok([])),
 };
 
 /** 由 onScanDone 捕获的回调，用于在测试里模拟一次扫描完成事件 */
@@ -40,15 +40,15 @@ const stats = (over: Partial<ScanStats> = {}): ScanStats => ({
   imageCount: 3392,
   totalFiles: 3392,
   done: true,
-  ...over
+  ...over,
 });
 
 beforeEach(() => {
   vi.stubGlobal('api', api);
   api.getPrefs.mockReset().mockResolvedValue(ok({ ...DEFAULT_UI_PREFS }));
-  api.setPrefs.mockReset().mockImplementation((patch: Record<string, unknown>) =>
-    Promise.resolve(ok({ ...DEFAULT_UI_PREFS, ...patch }))
-  );
+  api.setPrefs
+    .mockReset()
+    .mockImplementation((patch: Record<string, unknown>) => Promise.resolve(ok({ ...DEFAULT_UI_PREFS, ...patch })));
   fireScanDone = null;
   api.onScanDone.mockReset().mockImplementation((cb: (p: never) => void) => {
     fireScanDone = cb as never;
@@ -59,7 +59,7 @@ beforeEach(() => {
   useAppStore.setState({
     ...DEFAULT_UI_PREFS,
     snackbar: null,
-    scanDoneToast: DEFAULT_UI_PREFS.scanDoneToast
+    scanDoneToast: DEFAULT_UI_PREFS.scanDoneToast,
   });
 });
 
@@ -167,7 +167,9 @@ describe('网络代理设置', () => {
 
   it('不该发生：带账号密码仍给应用，或不说明原因就静默存空值', () => {
     render(<SettingsDialog open onClose={() => undefined} />);
-    fireEvent.change(screen.getByRole('textbox', { name: '网络代理地址' }), { target: { value: 'http://u:p@127.0.0.1:7890' } });
+    fireEvent.change(screen.getByRole('textbox', { name: '网络代理地址' }), {
+      target: { value: 'http://u:p@127.0.0.1:7890' },
+    });
     expect(screen.getByRole('button', { name: '应用' }).hasAttribute('disabled')).toBe(true);
     expect(screen.getByTestId('proxy-hint').textContent).toContain('账号密码');
   });

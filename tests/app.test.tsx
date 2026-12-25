@@ -38,16 +38,19 @@ function createMockApi(): PhotoTagApi {
     listRoots: vi.fn(async () => ({ ok: true as const, data: [] })),
     addRoot: vi.fn(async () => ({
       ok: true as const,
-      data: { id: 'r1', path: 'C:/Photos', alias: '照片', addedAt: 1 }
+      data: { id: 'r1', path: 'C:/Photos', alias: '照片', addedAt: 1 },
     })),
     removeRoot: vi.fn(async () => ({ ok: true as const, data: undefined })),
     renameRoot: vi.fn(async () => ({
       ok: true as const,
-      data: { id: 'r1', path: 'C:/Photos', alias: '新名', addedAt: 1 }
+      data: { id: 'r1', path: 'C:/Photos', alias: '新名', addedAt: 1 },
     })),
     reorderRoots: vi.fn(async () => ({ ok: true as const, data: undefined })),
     // 扫描（带 rootId）
-    scanStart: vi.fn(async (_rootId: string, _rootPath: string, scanId: string) => ({ ok: true as const, data: { rootId: 'r1', rootPath: 'C:/Photos', scanId } })),
+    scanStart: vi.fn(async (_rootId: string, _rootPath: string, scanId: string) => ({
+      ok: true as const,
+      data: { rootId: 'r1', rootPath: 'C:/Photos', scanId },
+    })),
     scanCancel: vi.fn(async () => ({ ok: true as const, data: undefined })),
     onScanProgress: vi.fn(() => () => undefined),
     onScanDone: vi.fn(() => () => undefined),
@@ -67,12 +70,36 @@ function createMockApi(): PhotoTagApi {
         name: `${req.newStem}.jpg`,
         ext: '.jpg',
         size: 1,
-        mtimeMs: 1
-      }
+        mtimeMs: 1,
+      },
     })),
     trashFiles: vi.fn(async () => ({ ok: true as const, data: { trashed: [] as string[], failed: [] } })),
-    getPrefs: vi.fn(async () => ({ ok: true as const, data: { sortKey: "name" as const, sortDir: "asc" as const, thumbSize: "small" as const, scanDoneToast: false, proxyRules: "", treeCollapsed: false, filterBarVisible: true, exifPanelExpanded: true } })),
-    setPrefs: vi.fn(async () => ({ ok: true as const, data: { sortKey: "name" as const, sortDir: "asc" as const, thumbSize: "small" as const, scanDoneToast: false, proxyRules: "", treeCollapsed: false, filterBarVisible: true, exifPanelExpanded: true } })),
+    getPrefs: vi.fn(async () => ({
+      ok: true as const,
+      data: {
+        sortKey: 'name' as const,
+        sortDir: 'asc' as const,
+        thumbSize: 'small' as const,
+        scanDoneToast: false,
+        proxyRules: '',
+        treeCollapsed: false,
+        filterBarVisible: true,
+        exifPanelExpanded: true,
+      },
+    })),
+    setPrefs: vi.fn(async () => ({
+      ok: true as const,
+      data: {
+        sortKey: 'name' as const,
+        sortDir: 'asc' as const,
+        thumbSize: 'small' as const,
+        scanDoneToast: false,
+        proxyRules: '',
+        treeCollapsed: false,
+        filterBarVisible: true,
+        exifPanelExpanded: true,
+      },
+    })),
     windowMinimize: vi.fn(async () => ({ ok: true as const, data: undefined })),
     windowToggleMaximize: vi.fn(async () => ({ ok: true as const, data: undefined })),
     windowClose: vi.fn(async () => ({ ok: true as const, data: undefined })),
@@ -82,12 +109,12 @@ function createMockApi(): PhotoTagApi {
     copyTextToClipboard: vi.fn(async () => ({ ok: true as const, data: undefined })),
     readImageTags: vi.fn(async () => ({
       ok: true as const,
-      data: { absPath: '', subjects: [], ok: true }
+      data: { absPath: '', subjects: [], ok: true },
     })),
     readBulkTags: vi.fn(async () => ({ ok: true as const, data: [] })),
     writeImageTags: vi.fn(async () => ({
       ok: true as const,
-      data: { absPath: '', subjects: [], ok: true }
+      data: { absPath: '', subjects: [], ok: true },
     })),
     writeBatchTags: vi.fn(async () => ({ ok: true as const, data: { okCount: 0, failCount: 0 } })),
     onBatchProgress: vi.fn(() => () => undefined),
@@ -96,13 +123,13 @@ function createMockApi(): PhotoTagApi {
     onThumbReady: vi.fn(() => () => undefined),
     getImageInfo: vi.fn(async () => ({
       ok: true as const,
-      data: { absPath: '', ok: true }
+      data: { absPath: '', ok: true },
     })),
     // 自动更新
     checkUpdate: vi.fn(async () => ({ ok: true as const, data: { state: 'not-available' as const } })),
     downloadUpdate: vi.fn(async () => ({ ok: true as const, data: { state: 'downloading' as const, percent: 0 } })),
     installUpdate: vi.fn(async () => ({ ok: true as const, data: { state: 'downloaded' as const, percent: 100 } })),
-    onUpdateStatus: vi.fn(() => () => undefined)
+    onUpdateStatus: vi.fn(() => () => undefined),
   };
 }
 
@@ -150,7 +177,7 @@ function folder(relPath: string, directCount: number): FolderNode {
     totalCount: directCount,
     hidden: false,
     childrenLoaded: true,
-    children: []
+    children: [],
   };
 }
 
@@ -165,7 +192,7 @@ function image(dirRelPath: string, name: string): ImageFile {
     size: 1,
     mtimeMs: 1,
     dirRelPath,
-    tags: []
+    tags: [],
   };
 }
 
@@ -182,18 +209,18 @@ function seedGallery(selectedDir = '截图'): void {
   useAppStore.setState({
     treesByRoot: new Map([
       ['r1', [folder('截图', 2), folder('其他', 1)]],
-      ['r2', []]
+      ['r2', []],
     ]),
     tree: [folder('截图', 2), folder('其他', 1)],
     imagesByDir: new Map([
       [rootKey('r1', '截图'), [image('截图', 'a.jpg'), image('截图', 'b.jpg')]],
-      [rootKey('r1', '其他'), [image('其他', 'c.jpg')]]
+      [rootKey('r1', '其他'), [image('其他', 'c.jpg')]],
     ]),
     scannedRoots: new Set(['r1']),
     scanState: 'done',
     scanStateByRoot: new Map([['r1', 'done' as const]]),
     scanStatsByRoot: new Map([['r1', stats]]),
-    selectedDir
+    selectedDir,
   });
 }
 
@@ -215,9 +242,7 @@ describe('批次2 G6 顶栏', () => {
     expect(within(dialog).getByTestId('app-name-hint')).toBeTruthy();
 
     // 启动那轮静默检查的结果直接落在分区里，用户不用再点一次才看见
-    await waitFor(() =>
-      expect(within(dialog).getByTestId('update-status').textContent).toContain('已是最新版本')
-    );
+    await waitFor(() => expect(within(dialog).getByTestId('update-status').textContent).toContain('已是最新版本'));
 
     const api = (window as unknown as { api: PhotoTagApi }).api;
     const checksBefore = vi.mocked(api.checkUpdate).mock.calls.length;
@@ -245,9 +270,7 @@ describe('批次2 G6 顶栏', () => {
     fireEvent.contextMenu(screen.getByRole('treeitem', { name: /目录 截图/ }));
     fireEvent.click(screen.getByRole('menuitem', { name: '重新扫描' }));
     // 关键：真的发起对该行所属根 r1 的重扫，而不是只留一个菜单项
-    const scanStart = (window as unknown as { api: PhotoTagApi }).api.scanStart as ReturnType<
-      typeof vi.fn
-    >;
+    const scanStart = (window as unknown as { api: PhotoTagApi }).api.scanStart as ReturnType<typeof vi.fn>;
     expect(scanStart).toHaveBeenCalledTimes(1);
     expect(scanStart.mock.calls[0][0]).toBe('r1');
   });
@@ -275,9 +298,7 @@ describe('批次2 G7 状态栏', () => {
   it('「已扫描」与「扫描已完成」不再同义并列，只留一条', () => {
     seedGallery('');
     render(<AppLayout />);
-    const lines = screen
-      .getAllByText(/扫描/)
-      .filter((el) => /已扫描|扫描已完成/.test(el.textContent ?? ''));
+    const lines = screen.getAllByText(/扫描/).filter((el) => /已扫描|扫描已完成/.test(el.textContent ?? ''));
     expect(lines).toHaveLength(1);
     expect(lines[0].textContent).toBe('已扫描 3 张图片');
   });
@@ -291,9 +312,7 @@ describe('批次2 G7 状态栏', () => {
     expect(screen.queryByText(/当前目录：/)).toBeNull();
 
     expect(screen.getByTestId('status-dir-name').textContent).toBe('截图');
-    expect(screen.getByRole('button', { name: '复制当前目录路径' }).textContent).toContain(
-      'C:/截图\\截图'
-    );
+    expect(screen.getByRole('button', { name: '复制当前目录路径' }).textContent).toContain('C:/截图\\截图');
     expect(screen.getByText(/当前 2 张/)).toBeTruthy();
     expect(screen.getByText(/共 3 张/)).toBeTruthy();
   });
@@ -316,9 +335,7 @@ describe('批次2 G7 状态栏', () => {
     expect(screen.queryByRole('tooltip')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '复制当前目录路径' }));
     const api = (window as unknown as { api: PhotoTagApi }).api;
-    await waitFor(() =>
-      expect(vi.mocked(api.copyTextToClipboard)).toHaveBeenCalledWith('C:/截图\\截图')
-    );
+    await waitFor(() => expect(vi.mocked(api.copyTextToClipboard)).toHaveBeenCalledWith('C:/截图\\截图'));
     expect(await screen.findByText('已复制路径')).toBeTruthy();
   });
 
@@ -334,7 +351,12 @@ describe('批次2 G7 状态栏', () => {
     // 「常用标签」已撤掉可见文字（用户：默认认得这些胶囊就是标签），只作这一行的无障碍名保留
     expect(screen.getByRole('group', { name: '常用标签' })).toBeTruthy();
     expect(screen.queryByText('常用标签')).toBeNull();
-    expect(vi.mocked(api.setPrefs).mock.calls.flat().some((c) => JSON.stringify(c).includes('"filterBarVisible":false'))).toBe(true);
+    expect(
+      vi
+        .mocked(api.setPrefs)
+        .mock.calls.flat()
+        .some((c) => JSON.stringify(c).includes('"filterBarVisible":false'))
+    ).toBe(true);
 
     fireEvent.click(screen.getByRole('button', { name: '展开筛选工具条' }));
     expect(screen.getByPlaceholderText('搜索文件名')).toBeTruthy();
@@ -344,8 +366,10 @@ describe('批次2 G7 状态栏', () => {
     seedGallery('截图');
     useAppStore.setState((s) => ({
       roots: s.roots.map((r) =>
-        r.id === 'r1' ? { ...r, path: 'C:\\Users\\ybd06\\Documents\\我的图片归档\\PixPinAutoSave\\2026\\09月\\项目截图' } : r
-      )
+        r.id === 'r1'
+          ? { ...r, path: 'C:\\Users\\ybd06\\Documents\\我的图片归档\\PixPinAutoSave\\2026\\09月\\项目截图' }
+          : r
+      ),
     }));
     render(<AppLayout />);
     const shown = screen.getByRole('button', { name: '复制当前目录路径' }).textContent ?? '';
@@ -382,9 +406,7 @@ describe('左栏折叠与展开', () => {
   it('折叠把手挂在左栏右缘，鼠标贴近分界线才现身', () => {
     seedGallery();
     render(<AppLayout />);
-    const handle = screen
-      .getByRole('button', { name: '折叠侧栏' })
-      .closest('.ptm-tree-handle') as HTMLElement;
+    const handle = screen.getByRole('button', { name: '折叠侧栏' }).closest('.ptm-tree-handle') as HTMLElement;
     // 顶栏那颗常驻按钮已撤：把手不在 header 里，顶栏也就没有第二个出口
     expect(handle.closest('header')).toBeNull();
     expect(handle.className).not.toContain('ptm-tree-handle--visible');
@@ -431,9 +453,10 @@ describe('左栏折叠与展开', () => {
   });
 
   it('启动时从偏好读回折叠状态，跨重启保留', async () => {
-    (window as unknown as { api: { getPrefs: ReturnType<typeof vi.fn> } }).api.getPrefs = vi.fn(
-      async () => ({ ok: true as const, data: { ...DEFAULT_UI_PREFS, treeCollapsed: true } })
-    );
+    (window as unknown as { api: { getPrefs: ReturnType<typeof vi.fn> } }).api.getPrefs = vi.fn(async () => ({
+      ok: true as const,
+      data: { ...DEFAULT_UI_PREFS, treeCollapsed: true },
+    }));
     await useAppStore.getState().loadUiPrefs();
     expect(useAppStore.getState().treeCollapsed).toBe(true);
   });
@@ -453,7 +476,7 @@ describe('左栏右键菜单的「取消隐藏」区', () => {
       totalCount: 1 + children.reduce((sum, c) => sum + c.totalCount, 0),
       hidden: false,
       childrenLoaded: true,
-      children
+      children,
     };
   }
 
@@ -469,13 +492,8 @@ describe('左栏右键菜单的「取消隐藏」区', () => {
       kind: 'data',
       batchIndex: 0,
       folders: [nested('2024', [nested('2024/01', [nested('2024/01/上午')])]), nested('2025')],
-      images: [
-        image('', 'root.jpg'),
-        image('2024', 'a.jpg'),
-        image('2024/01', 'b.jpg'),
-        image('2025', 'c.jpg')
-      ],
-      stats
+      images: [image('', 'root.jpg'), image('2024', 'a.jpg'), image('2024/01', 'b.jpg'), image('2025', 'c.jpg')],
+      stats,
     });
     store.finishScan('r1', 's1', 'done', stats);
   }
@@ -570,14 +588,14 @@ describe('左栏根目录拖拽排序', () => {
       treesByRoot: new Map([['r1', [folder('截图', 2)]]]),
       tree: [folder('截图', 2)],
       imagesByDir: new Map([[rootKey('r1', '截图'), [image('截图', 'a.jpg'), image('截图', 'b.jpg')]]]),
-      scannedRoots: new Set(['r1'])
+      scannedRoots: new Set(['r1']),
     });
   }
 
   const dataTransfer = (): { setData: ReturnType<typeof vi.fn>; effectAllowed: string; dropEffect: string } => ({
     setData: vi.fn(),
     effectAllowed: '',
-    dropEffect: ''
+    dropEffect: '',
   });
 
   /** 目标行伪造成高 20px：clientY<10 落在上半区（插前），否则下半区（插后） */
@@ -586,8 +604,7 @@ describe('左栏根目录拖拽排序', () => {
       ({ top: 0, height: 20, bottom: 20, left: 0, right: 100, width: 100, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
   }
 
-  const rowOf = (alias: string): HTMLElement =>
-    screen.getByRole('treeitem', { name: new RegExp(`目录 ${alias}`) });
+  const rowOf = (alias: string): HTMLElement => screen.getByRole('treeitem', { name: new RegExp(`目录 ${alias}`) });
 
   it('拖到另一根行下半区：新根排到其后，并落盘新顺序', async () => {
     seedTwoRoots();

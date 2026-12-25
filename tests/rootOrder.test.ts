@@ -10,7 +10,7 @@ import type { RootEntry } from '../shared/types';
 const roots: RootEntry[] = [
   { id: 'a', path: 'C:/A', alias: 'A', addedAt: 1, sortOrder: 0 },
   { id: 'b', path: 'C:/B', alias: 'B', addedAt: 2, sortOrder: 1 },
-  { id: 'c', path: 'C:/C', alias: 'C', addedAt: 3, sortOrder: 2 }
+  { id: 'c', path: 'C:/C', alias: 'C', addedAt: 3, sortOrder: 2 },
 ];
 
 describe('根目录拖拽排序', () => {

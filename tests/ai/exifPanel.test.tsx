@@ -35,21 +35,12 @@ const FULL: ImageInfo = {
   iso: '125',
   exposureProgram: 'Manual',
   meteringMode: 'Multi-segment',
-  ok: true
+  ok: true,
 };
 
 function renderPanel(overrides: Partial<React.ComponentProps<typeof ExifInfoPanel>> = {}) {
   const onToggle = vi.fn();
-  render(
-    <ExifInfoPanel
-      info={FULL}
-      loading={false}
-      error={false}
-      expanded
-      onToggle={onToggle}
-      {...overrides}
-    />
-  );
+  render(<ExifInfoPanel info={FULL} loading={false} error={false} expanded onToggle={onToggle} {...overrides} />);
   return { onToggle };
 }
 
@@ -73,7 +64,7 @@ describe('EXIF 面板 · 字段渲染', () => {
       '光圈数',
       'ISO 感光度',
       '曝光程序',
-      '测光模式'
+      '测光模式',
     ]) {
       expect(screen.getByText(label), `缺标签 ${label}`).toBeTruthy();
     }
@@ -106,9 +97,7 @@ describe('EXIF 面板 · 字段渲染', () => {
   });
 
   it('读取中与读取失败各给一句可读文案', () => {
-    const { unmount } = render(
-      <ExifInfoPanel info={null} loading error={false} expanded onToggle={vi.fn()} />
-    );
+    const { unmount } = render(<ExifInfoPanel info={null} loading error={false} expanded onToggle={vi.fn()} />);
     expect(screen.getByText('正在读取…')).toBeTruthy();
     unmount();
     render(<ExifInfoPanel info={null} loading={false} error expanded onToggle={vi.fn()} />);
@@ -162,9 +151,7 @@ describe('EXIF 面板 · 折叠交互', () => {
 
   it('★ 收起与展开用成对的箭头图标（方向相反），不是语义的 X / 问号', () => {
     // 展开态：整行 header + 向上箭头
-    const { unmount } = render(
-      <ExifInfoPanel info={FULL} loading={false} error={false} expanded onToggle={vi.fn()} />
-    );
+    const { unmount } = render(<ExifInfoPanel info={FULL} loading={false} error={false} expanded onToggle={vi.fn()} />);
     const header = screen.getByTestId('exif-collapse');
     // header 是 ButtonBase（渲染成 button），不是给 Typography 挂 onClick
     expect(header.tagName).toBe('BUTTON');

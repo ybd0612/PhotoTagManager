@@ -11,7 +11,7 @@ describe('更新错误分类', () => {
       'net::ERR_CONNECTION_RESET',
       'net::ERR_TIMED_OUT',
       'net::ERR_PROXY_CONNECTION_FAILED',
-      'Error: read ECONNRESET'
+      'Error: read ECONNRESET',
     ]) {
       const r = classifyUpdateError(raw);
       expect(r.kind, raw).toBe('network');

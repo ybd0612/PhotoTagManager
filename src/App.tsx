@@ -19,11 +19,17 @@ const { ink, surface, accent, radius, font, shadow, motion } = tokens;
 const theme = createTheme({
   palette: {
     mode: 'light',
-    primary: { main: accent.main, light: accent.light, dark: accent.dark, soft: accent.soft, contrastText: accent.onColor },
+    primary: {
+      main: accent.main,
+      light: accent.light,
+      dark: accent.dark,
+      soft: accent.soft,
+      contrastText: accent.onColor,
+    },
     secondary: { main: '#0ea5e9' },
     background: { default: surface.canvas, paper: surface.paper },
     text: { primary: ink.primary, secondary: ink.secondary, disabled: ink.tertiary },
-    divider: ink.hairline
+    divider: ink.hairline,
   },
   shape: { borderRadius: radius.md },
   typography: {
@@ -35,7 +41,7 @@ const theme = createTheme({
       'BlinkMacSystemFont',
       'Helvetica Neue',
       'Arial',
-      'sans-serif'
+      'sans-serif',
     ].join(','),
     // 正文 13 而不是 MUI 默认的 16：信息密集型工具里，字号收一档比换字体更像"设计过"
     fontSize: font.body,
@@ -44,11 +50,11 @@ const theme = createTheme({
     subtitle2: { fontSize: font.body, fontWeight: 600, letterSpacing: '0.006em' },
     body1: { fontSize: font.subtitle },
     body2: { fontSize: font.body },
-    caption: { fontSize: font.caption, letterSpacing: '0.006em' }
+    caption: { fontSize: font.caption, letterSpacing: '0.006em' },
   },
   transitions: {
     easing: { easeOut: motion.ease, easeInOut: motion.ease },
-    duration: { short: motion.fast, standard: motion.base }
+    duration: { short: motion.fast, standard: motion.base },
   },
   components: {
     MuiButton: {
@@ -56,8 +62,8 @@ const theme = createTheme({
       styleOverrides: {
         // 中文按钮全大写没有意义，以前是每个组件各写一遍 textTransform，现在收到主题里。
         // 按钮比容器小一档，显式给 sm 而不是吃 shape 的 md
-        root: { textTransform: 'none', fontWeight: 500, letterSpacing: '0.01em', borderRadius: radius.sm }
-      }
+        root: { textTransform: 'none', fontWeight: 500, letterSpacing: '0.01em', borderRadius: radius.sm },
+      },
     },
     MuiPaper: { defaultProps: { elevation: 0 } },
     MuiChip: {
@@ -65,16 +71,22 @@ const theme = createTheme({
         root: { borderRadius: radius.sm, fontWeight: 500 },
         // 胶囊里的字实测比框中心低 0.5~1.5px：行盒本身是居中的，偏移来自字体 ascent/descent 不对称
         // （12.07px 字号下 asc 13 / desc 3），而 CSS 只按行盒对齐、管不到墨迹。上移 1px 后残差 ≤0.5px。
-        label: { transform: 'translateY(-1px)' }
-      }
+        label: { transform: 'translateY(-1px)' },
+      },
     },
     // 切换钮（排序、缩略图档位）是可点控件，跟按钮同档，不吃容器的 md
     MuiToggleButton: { styleOverrides: { root: { borderRadius: radius.sm } } },
     MuiTooltip: {
       styleOverrides: {
-        tooltip: { borderRadius: radius.sm, fontSize: font.caption, padding: `${tokens.space.s2}px ${tokens.space.s3}px`, backgroundColor: 'rgba(28, 32, 39, 0.94)', boxShadow: shadow.pop },
-        arrow: { color: 'rgba(28, 32, 39, 0.94)' }
-      }
+        tooltip: {
+          borderRadius: radius.sm,
+          fontSize: font.caption,
+          padding: `${tokens.space.s2}px ${tokens.space.s3}px`,
+          backgroundColor: 'rgba(28, 32, 39, 0.94)',
+          boxShadow: shadow.pop,
+        },
+        arrow: { color: 'rgba(28, 32, 39, 0.94)' },
+      },
     },
     MuiDialog: { styleOverrides: { paper: { borderRadius: radius.lg, boxShadow: shadow.pop } } },
     MuiMenu: { styleOverrides: { paper: { borderRadius: radius.md, boxShadow: shadow.pop } } },
@@ -84,12 +96,12 @@ const theme = createTheme({
     MuiInputBase: {
       styleOverrides: {
         root: { fontSize: font.caption },
-        input: { fontSize: 'inherit', paddingTop: 5, paddingBottom: 5 }
-      }
+        input: { fontSize: 'inherit', paddingTop: 5, paddingBottom: 5 },
+      },
     },
     // 填充色不写死：写死成 paper 后，控件坐在有色带子上时圆角外会露出一圈带子色
-    MuiOutlinedInput: { styleOverrides: { root: { borderRadius: radius.sm, backgroundColor: 'transparent' } } }
-  }
+    MuiOutlinedInput: { styleOverrides: { root: { borderRadius: radius.sm, backgroundColor: 'transparent' } } },
+  },
 });
 
 export default function App(): JSX.Element {

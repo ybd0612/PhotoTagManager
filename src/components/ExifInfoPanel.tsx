@@ -44,10 +44,7 @@ interface Props {
 function row(label: string, value: string): JSX.Element {
   return (
     <Stack direction="row" spacing={1} alignItems="baseline" sx={{ minWidth: 0 }}>
-      <Typography
-        variant="caption"
-        sx={{ color: overlay.dim, flexShrink: 0, minWidth: 66, textAlign: 'right' }}
-      >
+      <Typography variant="caption" sx={{ color: overlay.dim, flexShrink: 0, minWidth: 66, textAlign: 'right' }}>
         {label}
       </Typography>
       <Typography variant="caption" className="ptm-selectable" sx={{ color: overlay.textStrong, minWidth: 0 }}>
@@ -82,7 +79,7 @@ const FIELDS: Array<{ label: string; get: (i: ImageInfo) => string | undefined }
       if (i.fileType) parts.push(i.fileType);
       if (i.colorSpace) parts.push(i.colorSpace);
       return parts.join('，');
-    }
+    },
   },
   { label: '相机制造商', get: (i) => i.make },
   { label: '相机型号', get: (i) => i.model },
@@ -95,7 +92,7 @@ const FIELDS: Array<{ label: string; get: (i: ImageInfo) => string | undefined }
   { label: 'ISO 感光度', get: (i) => i.iso },
   { label: '曝光程序', get: (i) => i.exposureProgram },
   { label: '测光模式', get: (i) => i.meteringMode },
-  { label: '曝光补偿', get: (i) => i.exposureCompensation }
+  { label: '曝光补偿', get: (i) => i.exposureCompensation },
 ];
 
 export function ExifInfoPanel({ info, loading, error, expanded, onToggle }: Props): JSX.Element | null {
@@ -123,7 +120,11 @@ export function ExifInfoPanel({ info, loading, error, expanded, onToggle }: Prop
     );
   }
 
-  const rows = info ? FIELDS.map((f) => ({ label: f.label, value: f.get(info) })).filter((r): r is { label: string; value: string } => !!r.value) : [];
+  const rows = info
+    ? FIELDS.map((f) => ({ label: f.label, value: f.get(info) })).filter(
+        (r): r is { label: string; value: string } => !!r.value
+      )
+    : [];
 
   return (
     <Box
@@ -160,7 +161,7 @@ export function ExifInfoPanel({ info, loading, error, expanded, onToggle }: Prop
           mb: 0.5,
           borderRadius: px(tokens.radius.sm),
           '&:hover': { bgcolor: 'rgba(255,255,255,0.08)' },
-          '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.light', outlineOffset: '-2px' }
+          '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.light', outlineOffset: '-2px' },
         }}
       >
         <Typography variant="caption" sx={{ color: overlay.textStrong, fontWeight: 600 }}>
@@ -182,11 +183,7 @@ export function ExifInfoPanel({ info, loading, error, expanded, onToggle }: Prop
             这张图片没有可显示的 EXIF 信息
           </Typography>
         ) : (
-          rows.map((r) => (
-            <Box key={r.label}>
-              {row(r.label, r.value)}
-            </Box>
-          ))
+          rows.map((r) => <Box key={r.label}>{row(r.label, r.value)}</Box>)
         )}
       </Stack>
     </Box>

@@ -31,7 +31,14 @@ describe('sanitizeProxyRules —— 必须拒绝的输入', () => {
   });
 
   it('缺端口、端口越界、端口非整数、地址含非法字符一律拒绝', () => {
-    for (const bad of ['127.0.0.1', '127.0.0.1:', '127.0.0.1:0', '127.0.0.1:99999', '127.0.0.1:abc', 'local host!:8080']) {
+    for (const bad of [
+      '127.0.0.1',
+      '127.0.0.1:',
+      '127.0.0.1:0',
+      '127.0.0.1:99999',
+      '127.0.0.1:abc',
+      'local host!:8080',
+    ]) {
       expect(sanitizeProxyRules(bad).ok, `「${bad}」不该被接受`).toBe(false);
     }
   });

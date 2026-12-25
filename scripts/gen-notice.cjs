@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 /**
- * 生成仓库根 NOTICE，避免已撤销的模型能力继续被描述为当前产品功能。
- * 模型许可正文与卷宗保留在 LICENSES/third-party 和 docs/models 中，作为历史审计记录。
+ * 生成仓库根 NOTICE，声明本项目及第三方组件许可归属。
  *
  * 用法：
  *   node scripts/gen-notice.cjs          重新生成 NOTICE
@@ -30,16 +29,11 @@ function build() {
     '',
     '2. 代码依赖',
     '',
-    '   Electron、React、Material UI、exiftool-vendored、sharp、electron-updater 等组件保持',
-    '   各自的原始许可。发行包内各依赖的许可信息与正文按项目打包规则一并分发。',
+    '   Tauri v2、WebView2、React、Material UI、以及 Rust 侧依赖（image、kamadak-exif、',
+    '   trash、filetime、rayon 等）保持各自的原始许可。发行包内各依赖的许可信息与正文按项目',
+    '   打包规则一并分发（根目录 LICENSE 与 NOTICE 随安装包分发）。',
     '   本项目的代码许可不改变、也不收紧它们授予你的权利。',
     '',
-    '3. 历史模型许可档案',
-    '',
-    '   当前版本不提供模型推理、模型下载或人像抠图功能。此前评估过的模型许可全文与来源卷宗',
-    '   保留在 LICENSES/third-party/ 及 docs/models/，仅作历史合规审计资料；不代表当前应用仍',
-    '   分发或下载相关模型权重。',
-    ''
   ].join('\n');
 }
 

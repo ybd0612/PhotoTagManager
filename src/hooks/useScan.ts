@@ -71,7 +71,11 @@ export function useScanSubscriptions(): void {
         .then((result) => {
           const latest = useAppStore.getState();
           if (latest.activeScanIds.get(rootId) !== scanId) return;
-          if (result.ok) latest.setHiddenSet(rootId, result.data.map((r) => r.relPath));
+          if (result.ok)
+            latest.setHiddenSet(
+              rootId,
+              result.data.map((r) => r.relPath)
+            );
         })
         .catch(() => undefined);
       // 扫描完成后异步分批加载该根全量标签（重启后标签自动恢复）
@@ -104,9 +108,7 @@ export async function startScan(root: RootEntry, fromAuto = false): Promise<void
     await call(getApi().scanStart(root.id, root.path, scanId));
   } catch (error) {
     useAppStore.getState().cancelRootScan(root.id);
-    useAppStore
-      .getState()
-      .setSnackbar(`启动扫描失败：${error instanceof Error ? error.message : String(error)}`);
+    useAppStore.getState().setSnackbar(`启动扫描失败：${error instanceof Error ? error.message : String(error)}`);
   }
 }
 
@@ -137,6 +139,8 @@ function waitForScanDone(rootId: string, scanId: string): Promise<void> {
     let settled = false;
     let offDone: () => void = () => undefined;
     let offError: () => void = () => undefined;
+    // timer 在 finish 之后赋值，而 finish 的闭包引用 timer，不能用 const 提前声明
+    // eslint-disable-next-line prefer-const
     let timer: ReturnType<typeof setTimeout> | undefined;
     const finish = (): void => {
       if (settled) return;

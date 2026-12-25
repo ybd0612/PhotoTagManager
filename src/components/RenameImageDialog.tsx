@@ -39,7 +39,7 @@ export function RenameImageDialog({
   error,
   onSubmit,
   onCancel,
-  onClearError
+  onClearError,
 }: RenameImageDialogProps): JSX.Element {
   const [stem, setStem] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
@@ -69,7 +69,13 @@ export function RenameImageDialog({
   const message = localError ?? error;
 
   return (
-    <Dialog open={open} onClose={() => !busy && onCancel()} aria-labelledby="rename-dialog-title" maxWidth="xs" fullWidth>
+    <Dialog
+      open={open}
+      onClose={() => !busy && onCancel()}
+      aria-labelledby="rename-dialog-title"
+      maxWidth="xs"
+      fullWidth
+    >
       <DialogTitle id="rename-dialog-title">重命名图片</DialogTitle>
       <DialogContent>
         <TextField
@@ -99,9 +105,7 @@ export function RenameImageDialog({
           error={message !== null}
           helperText={message ?? (image?.ext ? `扩展名 ${image.ext} 保持不变` : '这个文件没有扩展名')}
           InputProps={{
-            endAdornment: image?.ext ? (
-              <InputAdornment position="end">{image.ext}</InputAdornment>
-            ) : undefined
+            endAdornment: image?.ext ? <InputAdornment position="end">{image.ext}</InputAdornment> : undefined,
           }}
           sx={{ mt: 1 }}
         />

@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "主窗口最小权限：core:default + 标题栏拖拽所需的 allow-start-dragging。窗口、文件、对话框、更新等能力统一由 Rust command 承接，前端不直接持有插件权限。",
+  "windows": ["main"],
+  "permissions": ["core:default", "core:window:allow-start-dragging"]
+}

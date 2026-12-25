@@ -26,7 +26,12 @@ describe('树行操作图标的显示机制', () => {
 
   it('MUI 的 sx 里不许出现无单位的 height/width/borderRadius 数字 1（会被当成 100% 与主题倍数）', () => {
     const offenders: string[] = [];
-    for (const f of ['src/components/FolderTree.tsx', 'src/components/TagFilterBar.tsx', 'src/components/ThumbnailGrid.tsx', 'src/components/AppLayout.tsx']) {
+    for (const f of [
+      'src/components/FolderTree.tsx',
+      'src/components/TagFilterBar.tsx',
+      'src/components/ThumbnailGrid.tsx',
+      'src/components/AppLayout.tsx',
+    ]) {
       const src = withoutComments(read(...f.split('/')));
       // 这里刻意不用词首断言转义写法：它在本文件里曾被写成退格控制符，判据会静默失效（反证时才发现）
       for (const m of src.matchAll(/(^|[^A-Za-z])(height|width|borderRadius):\s*1\s*[,}]/g)) {
@@ -56,7 +61,8 @@ describe('网格容器不戴全站焦点环', () => {
   });
 });
 
-describe('顶栏高度两处必须同值', () => {  const css = read('src', 'styles', 'index.css');
+describe('顶栏高度两处必须同值', () => {
+  const css = read('src', 'styles', 'index.css');
   const layout = read('src', 'components', 'AppLayout.tsx');
 
   it('--ptm-header-height 是 44px（自绘窗口控件的高度由它派生）', () => {
@@ -76,7 +82,7 @@ describe('面向用户的称呼已改成「目录」', () => {
   const files = [
     join('src', 'components', 'AppLayout.tsx'),
     join('src', 'components', 'FolderTree.tsx'),
-    join('src', 'hooks', 'useRootActions.tsx')
+    join('src', 'hooks', 'useRootActions.tsx'),
   ];
 
   it('字符串字面量里不许再出现「根目录」（注释与标识符不算）', () => {

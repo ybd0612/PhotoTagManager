@@ -13,7 +13,7 @@ import {
   ListItemText,
   Stack,
   TextField,
-  Typography
+  Typography,
 } from '@mui/material';
 import EditIcon from '@mui/icons-material/Edit';
 import CheckIcon from '@mui/icons-material/Check';
@@ -39,10 +39,7 @@ export function TagManagerDialog({ open, onClose }: { open: boolean; onClose: ()
   const [newName, setNewName] = useState('');
 
   const allTags = useMemo(
-    () =>
-      [...tagCounts.entries()].sort(
-        (a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh-Hans-CN')
-      ),
+    () => [...tagCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh-Hans-CN')),
     [tagCounts]
   );
 
@@ -82,16 +79,18 @@ export function TagManagerDialog({ open, onClose }: { open: boolean; onClose: ()
                 key={tag}
                 secondaryAction={
                   renaming === tag ? (
-                    <IconButton
-                      edge="end"
-                      size="small"
-                      color="primary"
-                      onClick={() => void handleRename(tag)}
-                    >
+                    <IconButton edge="end" size="small" color="primary" onClick={() => void handleRename(tag)}>
                       <CheckIcon />
                     </IconButton>
                   ) : (
-                    <IconButton edge="end" size="small" onClick={() => { setRenaming(tag); setNewName(''); }}>
+                    <IconButton
+                      edge="end"
+                      size="small"
+                      onClick={() => {
+                        setRenaming(tag);
+                        setNewName('');
+                      }}
+                    >
                       <EditIcon fontSize="small" />
                     </IconButton>
                   )
@@ -107,7 +106,10 @@ export function TagManagerDialog({ open, onClose }: { open: boolean; onClose: ()
                     onChange={(e) => setNewName(e.target.value)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') void handleRename(tag);
-                      if (e.key === 'Escape') { setRenaming(null); setNewName(''); }
+                      if (e.key === 'Escape') {
+                        setRenaming(null);
+                        setNewName('');
+                      }
                     }}
                     fullWidth
                   />

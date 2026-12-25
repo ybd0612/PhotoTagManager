@@ -1,0 +1,9 @@
+pub mod file_ops;
+pub mod folder_store;
+pub mod prefs_store;
+pub mod root_store;
+pub mod scan_service;
+pub mod thumbnail_service;
+pub mod updater_service;
+pub mod xmp_service;
+pub mod zh_sort;

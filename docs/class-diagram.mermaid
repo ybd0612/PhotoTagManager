@@ -67,39 +67,43 @@ classDiagram
     }
 
     class ScanService {
-        +startScan(rootPath) void
+        +start(root_id, scan_id, root_path, sink) void
         +cancel() void
-    }
-
-    class ScanWorker {
-        +postMessage(msg) void
+        +all_image_paths() Vec
     }
 
     class XmpService {
-        +read(absPath) TagInfo
-        +write(req) TagInfo
-        +readBulk(absPaths) TagInfo[]
-        +writeBatch(reqs, onProgress) Result
-        +renameTag(from, to) number
-        +dispose() Promise
+        +read_tags(absPath) TagInfo
+        +write_tags(req) TagInfo
+        +write_tags_batch(reqs, onProgress) Result
+        +rename_tag(from, to, paths) number
+        +read_image_info(absPath) ImageInfo
     }
 
     class ThumbnailService {
-        +get(absPath) ThumbnailResult
-        +generate(absPath) ThumbnailResult
-        +cachePath(absPath) string
+        +get(absPath) RawThumbnail
+        +set_on_ready(cb) void
+        +cache_path_for(absPath) Option
+        +evict_if_overflow() void
     }
 
     class FolderStore {
-        +load() HiddenFolderRecord[]
-        +hide(relPath) void
-        +unhide(relPath) void
+        +hide(root_id, relPath) void
+        +unhide(root_id, relPath) void
+        +list(root_id) HiddenFolderRecord[]
+    }
+
+    class RootStore {
+        +list() RootEntry[]
+        +add(path, alias) RootEntry
+        +remove(root_id) boolean
+        +rename(root_id, alias) Option
+        +reorder(ordered_ids) void
     }
 
     class UseAppStore {
-        +string rootPath
+        +RootEntry[] roots
         +string scanState
-        +ScanStats scanStats
         +FolderNode[] tree
         +Map imagesByDir
         +Set hiddenSet
@@ -112,24 +116,26 @@ classDiagram
     }
 
     class PhotoTagApi {
-        +pickDirectory() Promise
-        +scanStart(rootPath) Promise
+        +listRoots() Promise
+        +addRoot(path, alias) Promise
+        +scanStart(rootId, rootPath, scanId) Promise
         +scanCancel() Promise
         +onScanProgress(cb) unsub
         +onScanDone(cb) unsub
-        +hideFolder(relPath) Promise
-        +unhideFolder(relPath) Promise
-        +listHiddenFolders() Promise
+        +hideFolder(rootId, relPath) Promise
+        +unhideFolder(rootId, relPath) Promise
         +readImageTags(absPath) Promise
-        +readBulkTags(absPaths) Promise
         +writeImageTags(req) Promise
-        +writeBatchTags(reqs) Promise
         +getThumbnail(absPath) Promise
         +onThumbReady(cb) unsub
     }
 
-    ScanService --> ScanWorker : spawn/terminate
-    ScanService --> ScanBatch : pushes batches
+    class IpcLayer {
+        +build_handler() Handler
+        +is_inside_root(target, roots) boolean
+    }
+
+    ScanService --> ScanBatch : emits batches
     ScanBatch --> FolderNode : contains
     ScanBatch --> ImageFile : contains
     XmpService --> TagInfo : returns
@@ -138,8 +144,10 @@ classDiagram
     FolderStore --> HiddenFolderRecord : persists
     UseAppStore --> FolderNode : tree
     UseAppStore --> ImageFile : imagesByDir
-    PhotoTagApi --> ScanService : ipc invoke
-    PhotoTagApi --> XmpService : ipc invoke
-    PhotoTagApi --> ThumbnailService : ipc invoke
-    PhotoTagApi --> FolderStore : ipc invoke
+    PhotoTagApi --> IpcLayer : invoke via src/api.ts
+    IpcLayer --> ScanService : dispatch
+    IpcLayer --> XmpService : dispatch
+    IpcLayer --> ThumbnailService : dispatch
+    IpcLayer --> FolderStore : dispatch
+    IpcLayer --> RootStore : dispatch
     UseAppStore ..> PhotoTagApi : calls via hooks

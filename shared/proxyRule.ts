@@ -36,7 +36,7 @@ export function sanitizeProxyRules(raw: string): ProxyRuleResult {
     return {
       ok: false,
       value: '',
-      message: '代理地址不要带账号密码（会明文存在配置文件里）。请填不带认证的地址，或改用系统代理。'
+      message: '代理地址不要带账号密码（会明文存在配置文件里）。请填不带认证的地址，或改用系统代理。',
     };
   }
   const idx = body.lastIndexOf(':');
@@ -46,7 +46,11 @@ export function sanitizeProxyRules(raw: string): ProxyRuleResult {
   const host = body.slice(0, idx);
   const port = Number(body.slice(idx + 1));
   if (!HOST.test(host)) {
-    return { ok: false, value: '', message: '代理地址只能包含字母、数字、点、短横，例如 127.0.0.1 或 proxy.example.com。' };
+    return {
+      ok: false,
+      value: '',
+      message: '代理地址只能包含字母、数字、点、短横，例如 127.0.0.1 或 proxy.example.com。',
+    };
   }
   if (!Number.isInteger(port) || port <= 0 || port > 65535) {
     return { ok: false, value: '', message: '代理端口必须是 1–65535 之间的整数。' };

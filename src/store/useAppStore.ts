@@ -12,7 +12,7 @@ import type {
   SortKey,
   TagInfo,
   ThumbSize,
-  UiPrefs
+  UiPrefs,
 } from '../../shared/types';
 
 /** 偏好落盘失败只影响下次启动的默认值，不该打断当前交互 */
@@ -322,7 +322,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         proxyRules: prefs.proxyRules,
         treeCollapsed: prefs.treeCollapsed,
         filterBarVisible: prefs.filterBarVisible,
-        exifPanelExpanded: prefs.exifPanelExpanded
+        exifPanelExpanded: prefs.exifPanelExpanded,
       });
     } catch {
       // 读不到偏好就用默认值，不能因此卡住启动
@@ -344,7 +344,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({
       roots,
       treesByRoot,
-      tree: selectedRootId ? (treesByRoot.get(selectedRootId) ?? []) : []
+      tree: selectedRootId ? (treesByRoot.get(selectedRootId) ?? []) : [],
     });
   },
 
@@ -393,7 +393,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       activeScanIds,
       selectedRootId,
       selectedDir: wasSelected ? '' : get().selectedDir,
-      tree: selectedRootId ? (treesByRoot.get(selectedRootId) ?? []) : []
+      tree: selectedRootId ? (treesByRoot.get(selectedRootId) ?? []) : [],
     });
   },
 
@@ -434,7 +434,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       focusedAbsPath: null,
       selectionAnchorAbsPath: null,
       scanState: get().scanStateByRoot.get(rootId) ?? 'idle',
-      tree: treesByRoot.get(rootId) ?? []
+      tree: treesByRoot.get(rootId) ?? [],
     });
   },
 
@@ -475,13 +475,16 @@ export const useAppStore = create<AppState>((set, get) => ({
       treesByRoot,
       imagesByDir,
       // 后台扫描非选中根时不重置当前选中根的浏览状态（启动自动扫描所有根场景）
-      ...(isSelected ? { selectedDir: '', selectedImages: new Set(), focusedAbsPath: null, selectionAnchorAbsPath: null, tree: [] } : {})
+      ...(isSelected
+        ? { selectedDir: '', selectedImages: new Set(), focusedAbsPath: null, selectionAnchorAbsPath: null, tree: [] }
+        : {}),
     });
   },
 
   mergeScanBatch: (batch) => {
     const rootId = batch.rootId;
-    if (get().activeScanIds.get(rootId) !== batch.scanId || batch.kind === 'progress' && batch.images.length > 0) return;
+    if (get().activeScanIds.get(rootId) !== batch.scanId || (batch.kind === 'progress' && batch.images.length > 0))
+      return;
     for (const folder of batch.folders) {
       setNodeSubtree(nodeMap, rootId, folder);
     }
@@ -521,7 +524,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       scanStateByRoot,
       activeScanIds,
       scannedRoots,
-      ...(isSelected ? { scanState: state, scanStats: stats ?? get().scanStats } : {})
+      ...(isSelected ? { scanState: state, scanStats: stats ?? get().scanStats } : {}),
     });
     return true;
   },
@@ -566,14 +569,12 @@ export const useAppStore = create<AppState>((set, get) => ({
     // 隐藏当前浏览目录或其祖先：该节点已从树上消失，选中态复位到根目录（避免停在不可达的空选中）
     const { selectedDir } = get();
     const hidesSelection =
-      relPath !== '' &&
-      selectedDir !== null &&
-      (selectedDir === relPath || selectedDir.startsWith(`${relPath}/`));
+      relPath !== '' && selectedDir !== null && (selectedDir === relPath || selectedDir.startsWith(`${relPath}/`));
     set({
       hiddenSet,
       treesByRoot,
       tree,
-      ...(hidesSelection ? { selectedDir: '', selectedImages: new Set<string>() } : {})
+      ...(hidesSelection ? { selectedDir: '', selectedImages: new Set<string>() } : {}),
     });
   },
 
@@ -595,7 +596,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       selectedDir: relPath,
       selectedImages: new Set(),
       focusedAbsPath: null,
-      selectionAnchorAbsPath: null
+      selectionAnchorAbsPath: null,
     });
   },
 
@@ -667,7 +668,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         selectedImages: s.selectedImages,
         tagCache: s.tagCache,
         preview: s.preview,
-        selectedRootId: s.selectedRootId
+        selectedRootId: s.selectedRootId,
       },
       absPaths,
       (key) => nodeMap.get(key)
@@ -685,7 +686,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       ...(s.focusedAbsPath && removed.has(s.focusedAbsPath) ? { focusedAbsPath: null } : {}),
       ...(s.selectionAnchorAbsPath && removed.has(s.selectionAnchorAbsPath) ? { selectionAnchorAbsPath: null } : {}),
       treesByRoot,
-      tree: s.selectedRootId ? treesByRoot.get(s.selectedRootId) ?? [] : s.tree
+      tree: s.selectedRootId ? (treesByRoot.get(s.selectedRootId) ?? []) : s.tree,
     });
   },
 
@@ -708,7 +709,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       relPath,
       ext: renamed.ext,
       size: renamed.size,
-      mtimeMs: renamed.mtimeMs
+      mtimeMs: renamed.mtimeMs,
     };
 
     const imagesByDir = new Map(s.imagesByDir);
@@ -750,7 +751,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       ...(selectedImages !== s.selectedImages ? { selectedImages } : {}),
       preview,
       ...(s.focusedAbsPath === fromAbsPath ? { focusedAbsPath: renamed.absPath } : {}),
-      ...(s.selectionAnchorAbsPath === fromAbsPath ? { selectionAnchorAbsPath: renamed.absPath } : {})
+      ...(s.selectionAnchorAbsPath === fromAbsPath ? { selectionAnchorAbsPath: renamed.absPath } : {}),
     });
   },
 
@@ -764,10 +765,10 @@ export const useAppStore = create<AppState>((set, get) => ({
       preview: {
         ...preview,
         index: nextIndex,
-        image: preview.list[nextIndex]
-      }
+        image: preview.list[nextIndex],
+      },
     });
   },
 
-  setSnackbar: (snackbar) => set({ snackbar })
+  setSnackbar: (snackbar) => set({ snackbar }),
 }));

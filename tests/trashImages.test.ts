@@ -7,7 +7,13 @@ import { isInsideRoot } from '../shared/pathGuard';
 import { useAppStore, rootKey } from '../src/store/useAppStore';
 import type { FolderNode, ImageFile, ScanBatch } from '../shared/types';
 
-function folder(relPath: string, name: string, directCount: number, totalCount: number, children: FolderNode[] = []): FolderNode {
+function folder(
+  relPath: string,
+  name: string,
+  directCount: number,
+  totalCount: number,
+  children: FolderNode[] = []
+): FolderNode {
   return { relPath, name, directCount, totalCount, hidden: false, childrenLoaded: true, children };
 }
 
@@ -22,7 +28,7 @@ function image(absPath: string, dirRelPath: string): ImageFile {
     size: 1000,
     mtimeMs: 1,
     dirRelPath,
-    tags: []
+    tags: [],
   };
 }
 
@@ -47,7 +53,7 @@ function seed(): { rootId: string; a: ImageFile; b: ImageFile; c: ImageFile; d: 
     batchIndex: 0,
     folders: [root],
     images: [a, b, c, d],
-    stats: { scannedFiles: 10, imageCount: 4, totalFiles: 10, done: true }
+    stats: { scannedFiles: 10, imageCount: 4, totalFiles: 10, done: true },
   };
   const s = useAppStore.getState();
   s.resetScan(rootId, scanId);
@@ -67,7 +73,9 @@ function node(rootId: string, relPath: string): FolderNode {
     }
   };
   walk(useAppStore.getState().treesByRoot.get(rootId) ?? []);
-  return all.find((n) => n.relPath === relPath) ?? ({ relPath, directCount: -1, totalCount: -1 } as unknown as FolderNode);
+  return (
+    all.find((n) => n.relPath === relPath) ?? ({ relPath, directCount: -1, totalCount: -1 } as unknown as FolderNode)
+  );
 }
 
 beforeEach(() => {
@@ -79,7 +87,7 @@ beforeEach(() => {
     tagCache: new Map(),
     tagCounts: new Map(),
     preview: null,
-    snackbar: null
+    snackbar: null,
   });
 });
 
@@ -125,7 +133,7 @@ describe('useAppStore.removeImagesLocal —— 删完不留对不上的数', () 
     expect(node(rootId, '2024').totalCount).toBe(2);
     // 根目录自己的 directCount 也掉了（a.jpg 就在根下）
     const top = useAppStore.getState().treesByRoot.get(rootId) ?? [];
-    expect(top.some((n) => n.relPath === '' ? n.directCount === 0 : false)).toBe(true);
+    expect(top.some((n) => (n.relPath === '' ? n.directCount === 0 : false))).toBe(true);
   });
 
   it('选中集与标签计数同步：不留"选中的已经不在了"和虚高的标签数', () => {

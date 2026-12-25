@@ -1,14 +1,5 @@
 import type { MouseEvent } from 'react';
-import {
-  Box,
-  Button,
-  CircularProgress,
-  Divider,
-  LinearProgress,
-  Link,
-  Stack,
-  Typography
-} from '@mui/material';
+import { Box, Button, CircularProgress, Divider, LinearProgress, Link, Stack, Typography } from '@mui/material';
 import { call, getApi } from '../../api';
 import { BrandLogo } from '../BrandLogo';
 import { Hint } from '../Hint';
@@ -27,11 +18,13 @@ export function AboutUpdatePane({ update }: { update: UpdateController }): JSX.E
   const action = updatePrimaryAction(status);
   const downloading = status.state === 'downloading';
 
-  const handleExternalLink = (url: string) => (event: MouseEvent<HTMLAnchorElement>): void => {
-    event.preventDefault();
-    // 主进程打不开外链时不打断用户，链接本身仍可靠 href 生效
-    void call(getApi().openExternal(url)).catch(() => undefined);
-  };
+  const handleExternalLink =
+    (url: string) =>
+    (event: MouseEvent<HTMLAnchorElement>): void => {
+      event.preventDefault();
+      // 主进程打不开外链时不打断用户，链接本身仍可靠 href 生效
+      void call(getApi().openExternal(url)).catch(() => undefined);
+    };
 
   return (
     <Stack spacing={2} data-testid="settings-about">
@@ -41,7 +34,8 @@ export function AboutUpdatePane({ update }: { update: UpdateController }): JSX.E
           <Typography variant="h6">图片管家 PhotoTagManager</Typography>
         </Stack>
         <Typography variant="body2" color="text.secondary">
-          一款 Windows 本机图片管理工具：浏览、搜索、打标、清理。标签直接写进图片文件自身的 XMP 元数据——不搬文件、不建数据库，图片复制或移动后标签跟着走。
+          一款 Windows 本机图片管理工具：浏览、搜索、打标、清理。标签直接写进图片文件自身的 XMP
+          元数据——不搬文件、不建数据库，图片复制或移动后标签跟着走。
         </Typography>
       </Box>
       <Divider />
@@ -111,19 +105,12 @@ export function AboutUpdatePane({ update }: { update: UpdateController }): JSX.E
             </Typography>
           </Stack>
           {action && (
-            <Button
-              variant="outlined"
-              size="small"
-              onClick={update.runPrimary}
-              sx={{ textTransform: 'none' }}
-            >
+            <Button variant="outlined" size="small" onClick={update.runPrimary} sx={{ textTransform: 'none' }}>
               {updateActionLabel(action, status)}
             </Button>
           )}
         </Stack>
-        {downloading && (
-          <LinearProgress variant="determinate" value={status.percent ?? 0} sx={{ width: '100%' }} />
-        )}
+        {downloading && <LinearProgress variant="determinate" value={status.percent ?? 0} sx={{ width: '100%' }} />}
       </Stack>
       <Divider />
 
@@ -135,7 +122,8 @@ export function AboutUpdatePane({ update }: { update: UpdateController }): JSX.E
           本软件按 MIT 许可提供，可自由使用、复制、修改与再分发（含商用），但按「现状」交付，不含任何明示或暗示的担保。
         </Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-          标签写进图片文件自身的 XMP 元数据，「移到回收站」依赖系统回收站的可恢复性——这两种操作都可能改坏或丢数据，重要目录请先自行备份。
+          标签写进图片文件自身的 XMP
+          元数据，「移到回收站」依赖系统回收站的可恢复性——这两种操作都可能改坏或丢数据，重要目录请先自行备份。
         </Typography>
       </Box>
     </Stack>

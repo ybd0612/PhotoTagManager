@@ -14,12 +14,7 @@ export type DropPosition = 'before' | 'after';
  * 把 fromId 拖到 toId 的前/后，返回新顺序。
  * fromId === toId 时原样返回（拖回自己身上不算改动）。
  */
-export function reorderRootsByDrop(
-  roots: RootEntry[],
-  fromId: string,
-  toId: string,
-  position: DropPosition
-): string[] {
+export function reorderRootsByDrop(roots: RootEntry[], fromId: string, toId: string, position: DropPosition): string[] {
   const ids = roots.map((root) => root.id);
   if (!ids.includes(fromId) || !ids.includes(toId) || fromId === toId) return ids;
   const next = ids.filter((id) => id !== fromId);

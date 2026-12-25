@@ -75,12 +75,7 @@ function ProxyRow(): JSX.Element {
 
   return (
     <Stack direction="row" spacing={1.5} alignItems="flex-start">
-      <Stack
-        direction="row"
-        spacing={0.5}
-        alignItems="center"
-        sx={{ width: 96, flexShrink: 0 }}
-      >
+      <Stack direction="row" spacing={0.5} alignItems="center" sx={{ width: 96, flexShrink: 0 }}>
         <Typography variant="body2" sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
           网络代理
         </Typography>
@@ -156,7 +151,7 @@ export function SettingsDialog({
   open,
   onClose,
   initialTab,
-  update
+  update,
 }: {
   open: boolean;
   onClose: () => void;

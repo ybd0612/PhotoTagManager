@@ -30,13 +30,14 @@ export function classifyUpdateError(raw: string): UpdateErrorText {
     return {
       kind: 'network',
       message:
-        '连不上更新服务器（GitHub），本机照片与标签不受影响。可稍后点「重试」；若这台电脑必须经代理上网，请到「常规」分区填代理地址。'
+        '连不上更新服务器（GitHub），本机照片与标签不受影响。可稍后点「重试」；若这台电脑必须经代理上网，请到「常规」分区填代理地址。',
     };
   }
   if (NO_CONFIG.test(text)) {
     return {
       kind: 'no-config',
-      message: '本机缺少更新配置文件 app-update.yml，自动更新不可用。请用安装包装一遍，或到源码地址的 Releases 页手动下载。'
+      message:
+        '本机缺少更新配置文件 app-update.yml，自动更新不可用。请用安装包装一遍，或到源码地址的 Releases 页手动下载。',
     };
   }
   const detail = text.length > MAX_RAW_LEN ? `${text.slice(0, MAX_RAW_LEN)}…` : text;

@@ -19,7 +19,7 @@ const image: ImageFile = {
   size: 1024,
   mtimeMs: 1,
   dirRelPath: '',
-  tags: []
+  tags: [],
 };
 
 function setup(overrides: Partial<React.ComponentProps<typeof RenameImageDialog>> = {}) {
@@ -62,7 +62,7 @@ describe('重命名对话框', () => {
 
   it('只有点而不是扩展名：2024.01.01 这种名字不会被截成 2024', () => {
     const { input } = setup({
-      image: { ...image, name: '2024.01.01 照片.jpg' }
+      image: { ...image, name: '2024.01.01 照片.jpg' },
     });
     expect(input.value).toBe('2024.01.01 照片');
   });

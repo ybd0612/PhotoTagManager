@@ -18,7 +18,7 @@ const api = {
   windowToggleMaximize: vi.fn(async () => ok(undefined)),
   windowClose: vi.fn(async () => ok(undefined)),
   isWindowMaximized: vi.fn(async () => ok(false)),
-  onWindowMaximized: vi.fn(() => () => undefined)
+  onWindowMaximized: vi.fn(() => () => undefined),
 };
 
 beforeEach(() => {
@@ -83,16 +83,15 @@ describe('自绘窗口控件', () => {
   });
 
   /**
-   * 预览覆盖层必须自己声明"我不是标题栏"。起因（2026-09-30）：主顶栏 `.ptm-titlebar` 是
-   * `-webkit-app-region: drag`，登记了一条横跨窗口顶部 0..44px 的拖拽带；预览覆盖层画在它上面
-   * （z-index 1300）却没声明 no-drag，而**层级高不等于能命中——拖拽带是按像素登记的**，
-   * 于是落在带里的点击被当成"拖动窗口"吞掉。实测：「上一张」中心 x=31 在带里，点不动；
-   * 「下一张」中心 x=1118 恰好压在主顶栏「设置」那颗 no-drag 洞（x 1087.7..1126）上才侥幸能动。
-   * jsdom 量不到 OS 命中层，这条只能钉源码；真判据是一次真实鼠标点击（改完在活窗口上读
-   * computed `-webkit-app-region` 确认属性真落到了元素上）。
+   * 预览覆盖层必须确认"不是拖拽区"。Electron 时代主顶栏 `.ptm-titlebar` 用
+   * `-webkit-app-region: drag` 登记了整条窗口顶部拖拽带，层级再高也会被吞点击，
+   * 所以预览覆盖层得显式写 no-drag。Tauri/WebView2 不认那个属性，改为按元素属性
+   * `data-tauri-drag-region` 判定、且只认标题栏自身子树——覆盖层既不是标题栏后代、
+   * 也不该挂该属性，否则落在它顶栏里的按钮（上一张 / 下一张 / 关闭）就会被当成"拖动窗口"。
    */
-  it('预览覆盖层显式 app-region: no-drag，否则主顶栏的拖拽带会吞掉它顶栏里的按钮', () => {
+  it('预览覆盖层不是拖拽区：不挂 data-tauri-drag-region、也不再写 WebkitAppRegion', () => {
     const src = readFileSync(join('src', 'components', 'PreviewOverlay.tsx'), 'utf8');
-    expect(src).toMatch(/WebkitAppRegion:\s*'no-drag'/);
+    expect(src).not.toMatch(/WebkitAppRegion/);
+    expect(src).not.toMatch(/data-tauri-drag-region/);
   });
 });

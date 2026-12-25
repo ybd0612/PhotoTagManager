@@ -97,6 +97,6 @@ export function planImageRemoval(
     ...(tagsChanged ? { tagCache: nextTagCache } : {}),
     preview,
     touchedRootIds: [...touchedRoots],
-    removedCount: hitPaths.size
+    removedCount: hitPaths.size,
   };
 }
