@@ -1,14 +1,19 @@
 //! 缩略图生成（替代 sharp / nativeImage）。
 //! - 磁盘缓存命中直接返回路径（key = sha1(absPath:mtimeMs:size)，与 Electron 同一算法）
 //! - 解码 image、Lanczos3 缩放至 320px 宽，JPEG 质量 80
-//! - 独立 rayon 池限 2 并发（不用全局池，避免与扫描抢线程、内存尖峰）
+//! - 独立 rayon 池限 4 并发 worker（不用全局池，避免与扫描抢线程；峰值内存 ≈ 4 × 单张解码量）
+//! - **视口优先队列（2026-12-25 修「滚动后不出图」）**：请求插队头、worker 从队头取。
+//!   旧实现是 FIFO：大目录（4000+ 张）里往下滚，新一屏排在几百张已滚过去的旧图后面，
+//!   等轮到时用户早走了，表现为下方整片灰底占位。旧任务沉到队尾慢速补齐（回滚时有缓存）。
 //! - 禁止 Base64 过 IPC：返回缓存 JPEG 绝对路径，前端 convertFileSrc 走 asset://
 //! - **必须手动应用 EXIF Orientation**：原实现走 nativeImage（Windows 下 WIC 自动转正），
 //!   image crate 不会自动转——不补这一步，手机竖拍照片在网格里全是横躺的。
 //! - 解码设 Limits（宽高/分配上限），防「解压炸弹」把内存打爆
 
+use std::collections::VecDeque;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use image::imageops::FilterType;
@@ -17,8 +22,8 @@ use crate::shared::types::{ThumbSource, ThumbnailResult};
 
 pub const THUMB_SIZE: u32 = 320;
 pub const THUMB_JPEG_QUALITY: u8 = 80;
-/// 最大并发缩略图任务数（控制峰值内存）
-pub const MAX_CONCURRENCY: usize = 2;
+/// 最大并发缩略图 worker 数（控制峰值内存：worker 数 × 单张解码峰值）
+pub const MAX_CONCURRENCY: usize = 4;
 /// 缓存条目上限（超出按 mtime 清理最旧一半）
 pub const MAX_CACHE_ENTRIES: usize = 200_000;
 /// 解码上限：超宽高/超分配的图直接放弃（避免恶意文件撑爆内存）
@@ -29,9 +34,19 @@ type ReadyCb = Arc<dyn Fn(ThumbnailResult) + Send + Sync + 'static>;
 
 #[derive(Clone)]
 pub struct ThumbnailService {
+    queue: ThumbQueue,
+}
+
+/// 队列与 worker 调度的内核。字段全部 Arc 化：worker 线程持有克隆体自循环取任务，
+/// 不需要每次都从 ThumbnailService 重新派发（旧实现每请求 spawn 一个任务，瞬间灌爆池）。
+#[derive(Clone)]
+struct ThumbQueue {
     cache_dir: PathBuf,
     pool: Arc<rayon::ThreadPool>,
-    pending: Arc<Mutex<Vec<String>>>,
+    /// 待生成队列：**新请求插队头、worker 从队头取**（视口优先，见文件头注释）
+    pending: Arc<Mutex<VecDeque<String>>>,
+    /// 存活 worker 数：pump 用它把并发钉在 MAX_CONCURRENCY
+    running: Arc<AtomicUsize>,
     on_ready: Arc<Mutex<Option<ReadyCb>>>,
 }
 
@@ -42,16 +57,19 @@ impl ThumbnailService {
             .build()
             .expect("构建缩略图线程池失败");
         Self {
-            cache_dir: cache_dir.into(),
-            pool: Arc::new(pool),
-            pending: Arc::new(Mutex::new(Vec::new())),
-            on_ready: Arc::new(Mutex::new(None)),
+            queue: ThumbQueue {
+                cache_dir: cache_dir.into(),
+                pool: Arc::new(pool),
+                pending: Arc::new(Mutex::new(VecDeque::new())),
+                running: Arc::new(AtomicUsize::new(0)),
+                on_ready: Arc::new(Mutex::new(None)),
+            },
         }
     }
 
     #[allow(dead_code)]
     pub fn cache_dir(&self) -> &Path {
-        &self.cache_dir
+        &self.queue.cache_dir
     }
 
     /// 生成完成后回推给前端（替代原 Electron 的 thumb:ready 主动推送）
@@ -59,28 +77,26 @@ impl ThumbnailService {
     where
         F: Fn(ThumbnailResult) + Send + Sync + 'static,
     {
-        *self.on_ready.lock().unwrap() = Some(Arc::new(cb));
+        *self.queue.on_ready.lock().unwrap() = Some(Arc::new(cb));
     }
 
     /// 缓存文件路径（key 含 mtime+size，文件一改就换键，不会读到旧图）
     pub fn cache_path_for(&self, abs_path: &str) -> Option<PathBuf> {
-        let st = fs::metadata(abs_path).ok()?;
-        let key = thumb_key(abs_path, st.len(), stat_mtime(&st));
-        Some(self.cache_dir.join(format!("{key}.jpg")))
+        self.queue.cache_path_for(abs_path)
     }
 
-    /// 请求缩略图：命中返回 Cache；未命中入池异步生成并返回 Placeholder。
+    /// 请求缩略图：命中返回 Cache；未命中入队（视口优先）异步生成并返回 Placeholder。
     /// 前端先显示占位，等 `thumb:ready` 事件换 src（与原语义一致）。
     pub fn get(&self, abs_path: &str) -> ThumbnailResult {
-        let Some(cache_file) = self.cache_path_for(abs_path) else {
+        let Some(cache_file) = self.queue.cache_path_for(abs_path) else {
             return placeholder_result(abs_path);
         };
-        if let Some(result) = self.read_cache(&cache_file, abs_path) {
+        if let Some(result) = self.queue.read_cache(&cache_file, abs_path) {
             return result;
         }
-        // 去重：同一文件只入一次队（网格滚动会反复请求同一批）
-        if self.enqueue_once(abs_path) {
-            self.spawn_generate(cache_file, abs_path.to_string());
+        // 去重：同一文件在队列里只留一份（网格滚动会反复请求同一批）
+        if self.queue.enqueue_front(abs_path) {
+            self.queue.pump();
         }
         placeholder_result(abs_path)
     }
@@ -90,15 +106,13 @@ impl ThumbnailService {
     pub fn get_bulk(&self, abs_paths: &[String]) -> Vec<ThumbnailResult> {
         abs_paths.iter().map(|p| self.get(p)).collect()
     }
+}
 
-    /// 返回 true 表示本次真正入队（调用方需要去生成）
-    fn enqueue_once(&self, abs_path: &str) -> bool {
-        let mut q = self.pending.lock().unwrap();
-        if q.iter().any(|p| p == abs_path) {
-            return false;
-        }
-        q.push(abs_path.to_string());
-        true
+impl ThumbQueue {
+    fn cache_path_for(&self, abs_path: &str) -> Option<PathBuf> {
+        let st = fs::metadata(abs_path).ok()?;
+        let key = thumb_key(abs_path, st.len(), stat_mtime(&st));
+        Some(self.cache_dir.join(format!("{key}.jpg")))
     }
 
     fn read_cache(&self, cache_file: &Path, abs_path: &str) -> Option<ThumbnailResult> {
@@ -112,59 +126,110 @@ impl ThumbnailService {
         })
     }
 
-    fn spawn_generate(&self, cache_file: PathBuf, abs_path: String) {
-        let pool = self.pool.clone();
-        let pending = self.pending.clone();
-        let on_ready = self.on_ready.clone();
-        pool.spawn(move || {
-            let bytes = generate_thumbnail(&abs_path);
-            pending.lock().unwrap().retain(|p| p != &abs_path);
-            let Some(buf) = bytes else {
-                // 解码失败（RAW/HEIC 等）：回推 placeholder，让前端显示「无预览」而不是一直转圈
-                let cb = on_ready.lock().unwrap().clone();
-                if let Some(cb) = cb {
-                    cb(placeholder_result(&abs_path));
-                }
-                return;
-            };
-            if write_cache_file(&cache_file, &buf).is_err() {
-                return;
-            }
-            // 生成成功：带上真实尺寸回推，前端替换占位
-            if let Ok((width, height)) = image::image_dimensions(&cache_file) {
-                let cb = on_ready.lock().unwrap().clone();
-                if let Some(cb) = cb {
-                    cb(ThumbnailResult {
-                        abs_path,
-                        file_path: cache_file.to_string_lossy().into_owned(),
-                        width,
-                        height,
-                        source: ThumbSource::Native,
-                    });
-                }
-            }
-        });
+    /// 新请求插队头，保证「当前视口」最先出图；旧请求沉队尾慢慢补（用户回滚时多半已有缓存）。
+    /// 返回 true 表示本次真正入队。
+    fn enqueue_front(&self, abs_path: &str) -> bool {
+        let mut q = self.pending.lock().unwrap();
+        if q.iter().any(|p| p == abs_path) {
+            return false;
+        }
+        q.push_front(abs_path.to_string());
+        true
     }
 
+    /// 队列非空且没有满编 worker 时，拉起一个。
+    /// worker 在**干活前**才从队头 pop（而不是派发时 pop），这样插队头才对等待中的 worker 生效。
+    fn pump(&self) {
+        // 快速闸门：满编直接返回；未满编才尝试抢占名额
+        if self.running.load(Ordering::Acquire) >= MAX_CONCURRENCY {
+            return;
+        }
+        if self.pending.lock().unwrap().is_empty() {
+            return;
+        }
+        loop {
+            let current = self.running.load(Ordering::Acquire);
+            if current >= MAX_CONCURRENCY {
+                return;
+            }
+            if self
+                .running
+                .compare_exchange_weak(current, current + 1, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+            {
+                break;
+            }
+        }
+        let worker = self.clone();
+        self.pool.spawn(move || worker.run_worker());
+    }
+
+    /// worker 主循环：取一个、生成一个、回推一个；取空即退出并让出名额。
+    fn run_worker(&self) {
+        loop {
+            let Some(abs_path) = self.pending.lock().unwrap().pop_front() else {
+                break;
+            };
+            self.generate_one(&abs_path);
+        }
+        self.running.fetch_sub(1, Ordering::AcqRel);
+        // 让出名额的窗口里可能有新请求入队且没人拉 worker——补一次泵，队列不会被搁置
+        self.pump();
+    }
+
+    /// 生成单张并回推。cache_path_for 此刻重算，键以当前磁盘状态为准
+    /// （入队后文件被改过 mtime 也没关系：新键新缓存，旧键条目交给 evict 清理）。
+    fn generate_one(&self, abs_path: &str) {
+        let Some(cache_file) = self.cache_path_for(abs_path) else {
+            return; // 文件已删除/移走：静默跳过，不推事件
+        };
+        let Some(buf) = generate_thumbnail(abs_path) else {
+            // 解码失败（RAW/HEIC 等）：回推 placeholder，让前端显示「无预览」而不是一直转圈
+            let cb = self.on_ready.lock().unwrap().clone();
+            if let Some(cb) = cb {
+                cb(placeholder_result(abs_path));
+            }
+            return;
+        };
+        if write_cache_file(&cache_file, &buf).is_err() {
+            return;
+        }
+        // 生成成功：带上真实尺寸回推，前端替换占位
+        if let Ok((width, height)) = image::image_dimensions(&cache_file) {
+            let cb = self.on_ready.lock().unwrap().clone();
+            if let Some(cb) = cb {
+                cb(ThumbnailResult {
+                    abs_path: abs_path.to_string(),
+                    file_path: cache_file.to_string_lossy().into_owned(),
+                    width,
+                    height,
+                    source: ThumbSource::Native,
+                });
+            }
+        }
+    }
+}
+
+impl ThumbnailService {
     /// 启动时清理超限缓存（按 mtime 删除最旧一半）
     pub fn evict_if_overflow(&self) {
-        let mut entries: Vec<(PathBuf, std::time::SystemTime)> = match fs::read_dir(&self.cache_dir)
-        {
-            Ok(rd) => rd
-                .flatten()
-                .filter_map(|e| {
-                    let p = e.path();
-                    if p.extension().and_then(|x| x.to_str()) != Some("jpg") {
-                        return None;
-                    }
-                    e.metadata()
-                        .ok()
-                        .and_then(|m| m.modified().ok())
-                        .map(|t| (p, t))
-                })
-                .collect(),
-            Err(_) => return,
-        };
+        let mut entries: Vec<(PathBuf, std::time::SystemTime)> =
+            match fs::read_dir(&self.queue.cache_dir) {
+                Ok(rd) => rd
+                    .flatten()
+                    .filter_map(|e| {
+                        let p = e.path();
+                        if p.extension().and_then(|x| x.to_str()) != Some("jpg") {
+                            return None;
+                        }
+                        e.metadata()
+                            .ok()
+                            .and_then(|m| m.modified().ok())
+                            .map(|t| (p, t))
+                    })
+                    .collect(),
+                Err(_) => return,
+            };
         if entries.len() <= MAX_CACHE_ENTRIES {
             return;
         }
@@ -348,8 +413,27 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         fs::write(&probe, b"\x89PNG\r\n\x1a\n-not-really").unwrap();
         let p = probe.to_string_lossy().into_owned();
-        assert!(svc.enqueue_once(&p), "首次入队应返回 true");
-        assert!(!svc.enqueue_once(&p), "重复入队必须被挡掉");
+        assert!(svc.queue.enqueue_front(&p), "首次入队应返回 true");
+        assert!(!svc.queue.enqueue_front(&p), "重复入队必须被挡掉");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn newest_request_pops_first() {
+        // 视口优先回归（2026-12-25 修「滚动后不出图」）：后入队的请求必须先从队头被取走，
+        // 否则大目录里往下滚时新一屏永远排在旧屏后面，整片灰底。
+        let dir = std::env::temp_dir().join(format!("ptm-thumb-order-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let svc = ThumbnailService::new(dir.clone());
+        svc.queue.enqueue_front("C:\\old\\a.jpg");
+        svc.queue.enqueue_front("C:\\old\\b.jpg");
+        svc.queue.enqueue_front("C:\\viewport\\c.jpg");
+        let head = svc.queue.pending.lock().unwrap().front().cloned();
+        assert_eq!(
+            head.as_deref(),
+            Some("C:\\viewport\\c.jpg"),
+            "队头必须是最新请求"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 }

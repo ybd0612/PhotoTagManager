@@ -43,20 +43,24 @@ export function useThumbnails(
       requestedThumbVersions.current.set(p, versions?.get(p) ?? p);
     });
     void (async () => {
-      for (const absPath of missing) {
-        try {
-          const result = await call(getApi().getThumbnail(absPath));
-          if (result) {
-            setThumbnails((prev) => {
-              const next = new Map(prev);
-              next.set(absPath, result);
-              return next;
-            });
+      // 并行请求一屏缩略图：旧实现逐张 await，一屏 ~40 张要串行等 40 个 IPC 往返，
+      // 叠加后端排队就是「滚到下面半天不出图」的前端半边原因（2026-12-25）。
+      await Promise.all(
+        missing.map(async (absPath) => {
+          try {
+            const result = await call(getApi().getThumbnail(absPath));
+            if (result) {
+              setThumbnails((prev) => {
+                const next = new Map(prev);
+                next.set(absPath, result);
+                return next;
+              });
+            }
+          } catch {
+            // 失败不重试：组件层用占位图兜底
           }
-        } catch {
-          // 失败不重试：组件层用占位图兜底
-        }
-      }
+        })
+      );
     })();
   }, [absPaths, versions]);
 
