@@ -22,6 +22,18 @@ interface TauriConf {
 }
 const tauriConf = (): TauriConf => JSON.parse(read(join('src-tauri', 'tauri.conf.json')));
 
+/**
+ * Tauri v2 默认 dragDropEnabled=true，原生层注册 IDropTarget 接管文件拖放，
+ * 会让 WebView 内的 dragover/drop 不再触发——左栏目录行的 HTML5 拖拽排序因此失效。
+ * 本项目不使用系统文件拖放（无 tauri://drag-drop 监听），关掉即可让目录排序恢复。
+ */
+describe('WebView2 目录拖拽排序不被原生文件拖放拦截', () => {
+  it('主窗口 dragDropEnabled 必须为 false，否则 dragover/drop 不触发、目录拖不动', () => {
+    const win = tauriConf().app.windows[0];
+    expect(win.dragDropEnabled, '默认 true 会让 WebView 收不到 dragover/drop，目录拖拽排序失效').toBe(false);
+  });
+});
+
 describe('数据目录与缓存分离（Tauri identifier + Electron 旧目录补齐）', () => {
   it('identifier 是 com.ybd0612.phototagmanager，配置走 Roaming、缩略图缓存走 LocalAppData', () => {
     expect(tauriConf().identifier).toBe('com.ybd0612.phototagmanager');

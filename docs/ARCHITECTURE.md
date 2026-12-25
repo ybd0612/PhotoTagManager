@@ -30,6 +30,7 @@ Rust 侧（`src-tauri/`）持有文件系统 / XMP / 缩略图 / 回收站 / 持
 - **白名单**：外链仅 HTTPS + 精确主机名（`github.com`、`yangbang.de`）；代理规则仅收 `host:port` 且拒绝带认证；`prefs_set` 逐字段白名单校验枚举与布尔值。
 - **统一错误**：`PtmError` + `to_code` 映射到前端错误码（`FILE_NOT_FOUND` / `READONLY_FILE` / `UNSUPPORTED_FORMAT` / `OUTSIDE_ROOT` / `SCAN_CANCELLED` / `IPC_ERROR`），异常不穿透前端。
 - **缩略图加载**：`asset://` 协议（`protocol-asset`）流式读取缓存 JPEG，用户根目录在 `roots_list` / `roots_add` 时由 Rust 动态放行 asset scope，绝不传 Base64 过 IPC。
+- **窗口文件拖放关闭**：`tauri.conf.json` 主窗口设 `dragDropEnabled: false`。Tauri v2 默认在原生层注册 `IDropTarget` 接管系统文件拖放，会吞掉 WebView 内的 `dragover`/`drop`，导致左栏目录行的 HTML5 拖拽排序失效；本项目不使用系统文件拖放，故关闭（`tests/structuralPins.test.ts` 钉死）。
 
 ## 2. 模块划分与文件列表
 

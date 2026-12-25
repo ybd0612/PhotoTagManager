@@ -274,3 +274,49 @@ describe('网格键盘兜底（焦点不在网格里）', () => {
     button.remove();
   });
 });
+
+/**
+ * 鼠标修饰键多选：Ctrl/⌘ 单击切换、Shift+单击从锚点扩展区间，
+ * 与键盘 Shift+方向同口径；普通单击只开预览不改选中。
+ */
+describe('网格鼠标修饰键多选', () => {
+  // Cell 是内联在组件体里的函数，每次 store 更新都会重建 cell DOM，故每次点击前现取节点
+  const cardAt = (index: number): HTMLElement => {
+    const card = document.querySelectorAll('[aria-label^="打开图片预览："]')[index];
+    expect(card, `第 ${index} 张卡片不存在`).toBeTruthy();
+    return card as HTMLElement;
+  };
+
+  it('Ctrl + 单击切换选中，不开预览', () => {
+    render(<ThumbnailGrid />);
+    fireEvent.click(cardAt(1), { ctrlKey: true });
+    expect([...state().selectedImages]).toEqual(['id-b.jpg']);
+    expect(state().preview, 'Ctrl 多选不该打开预览').toBeNull();
+    fireEvent.click(cardAt(1), { ctrlKey: true });
+    expect(state().selectedImages.size, '再 Ctrl 点一次 = 反选').toBe(0);
+  });
+
+  it('Shift + 单击从锚点扩展区间，锚点不漂移，也不开预览', () => {
+    render(<ThumbnailGrid />);
+    fireEvent.click(cardAt(1), { ctrlKey: true }); // 锚点落在 b
+    expect(state().selectionAnchorAbsPath).toBe('C:\\Photos\\b.jpg');
+
+    fireEvent.click(cardAt(3), { shiftKey: true }); // b..d
+    expect([...state().selectedImages].sort()).toEqual(['id-b.jpg', 'id-c.jpg', 'id-d.jpg']);
+    expect(state().preview, 'Shift 多选不该打开预览').toBeNull();
+
+    fireEvent.click(cardAt(5), { shiftKey: true }); // 锚点仍是 b → b..f
+    expect([...state().selectedImages].sort()).toEqual(['id-b.jpg', 'id-c.jpg', 'id-d.jpg', 'id-e.jpg', 'id-f.jpg']);
+    expect(state().selectionAnchorAbsPath).toBe('C:\\Photos\\b.jpg');
+  });
+
+  it('普通单击只打开预览，不改变已选', () => {
+    render(<ThumbnailGrid />);
+    fireEvent.click(cardAt(0), { ctrlKey: true });
+    expect([...state().selectedImages]).toEqual(['id-a.jpg']);
+
+    fireEvent.click(cardAt(2));
+    expect(state().preview?.image.id).toBe('id-c.jpg');
+    expect([...state().selectedImages], '普通单击不该清掉或改动已选').toEqual(['id-a.jpg']);
+  });
+});

@@ -16,14 +16,14 @@ import type { ImageFile } from '../../shared/types';
 
 /**
  * 缩略图网格（R09）：react-window 虚拟滚动，只渲染可视区；D4 性能策略④。
- * 支持 Ctrl/⌘ 多选、点击预览；标签角标右下角展示。
+ * 支持 Ctrl/⌘ 单击切换、Shift+单击区间多选、点击预览；标签角标右下角展示。
  *
  * 键盘模型（2026-10-21）：**容器聚焦 + 单游标**，不给每个 cell 加 tabIndex。
  * 两条理由：① 一屏几十个 tile 都是 tab stop 时 Tab 键等于废掉；
  * ② react-window 会卸载视口外的 cell，焦点挂在 cell 上一滚动就掉到 body，方向键随即失效。
  * 所以焦点始终在容器上，cell 只是画布：游标由 aria-activedescendant 指认。
  *
- * 三态分离：游标（方向键，只管"我在哪"）/ 多选（Shift+方向、Ctrl+A、Ctrl+单击）/ 预览（Enter）。
+ * 三态分离：游标（方向键，只管"我在哪"）/ 多选（Shift+方向、Shift+单击、Ctrl+A、Ctrl+单击）/ 预览（Enter）。
  * 方向键不动多选——批量条那套依赖 Ctrl 多选，改成"单选替换"要把扩展选择全部重做。
  */
 
@@ -494,7 +494,7 @@ export function ThumbnailGrid(): JSX.Element {
   );
   const { thumbnails } = useThumbnails(visibleAbsPaths, thumbnailVersions);
 
-  const handleCellClick = (image: ImageFile, index: number, ctrl: boolean): void => {
+  const handleCellClick = (image: ImageFile, index: number, ctrl: boolean, shift: boolean): void => {
     const state = useAppStore.getState();
     // 点谁谁的游标就落谁身上：从预览回来时方向键从这里继续走
     state.setFocusedAbsPath(image.absPath);
@@ -506,8 +506,15 @@ export function ThumbnailGrid(): JSX.Element {
       gridHostRef.current?.focus({ preventScroll: true });
       return;
     }
+    if (shift) {
+      // Shift + 单击：从锚点一路选到这一张，与 Shift+方向键同口径（复用 applyFocus）；
+      // 焦点留在网格，紧接着可继续 Shift+单击/方向键扩选或空格勾下一张
+      applyFocus(index, true);
+      gridHostRef.current?.focus({ preventScroll: true });
+      return;
+    }
     state.setSelectionAnchor(image.absPath);
-    // 普通单击：仅打开预览，不改变选中状态（多选需 Ctrl/⌘，避免误选）
+    // 普通单击：仅打开预览，不改变选中状态（多选需 Ctrl/⌘ 或 Shift，避免误选）
     setPreview(image, filtered);
   };
 
@@ -620,7 +627,7 @@ export function ThumbnailGrid(): JSX.Element {
           className="relative h-full w-full cursor-pointer select-none overflow-hidden"
           role="button"
           aria-label={`打开图片预览：${image.name}`}
-          onClick={(e) => handleCellClick(image, index, e.ctrlKey || e.metaKey)}
+          onClick={(e) => handleCellClick(image, index, e.ctrlKey || e.metaKey, e.shiftKey)}
           // 先于容器 focus 落游标：否则容器 onFocus 会先把游标拽到第一张，再被 click 覆盖，肉眼闪一下
           onMouseDown={() => useAppStore.getState().setFocusedAbsPath(image.absPath)}
           onContextMenu={(e) => handleContextMenu(e, image)}
