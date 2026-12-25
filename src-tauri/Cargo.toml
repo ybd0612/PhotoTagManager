@@ -74,6 +74,13 @@ opt-level = 3
 [profile.dev.package.miniz_oxide]
 opt-level = 3
 
+# JPEG 解码走 zune-jpeg（image 0.25 默认），同为 opt-level=0 时 iPhone 15 的
+# 25MB / 4200 万像素大图 decode 要 13.4s、1.5MB 竖拍大图 6s，拖垮整屏。
+[profile.dev.package.zune-jpeg]
+opt-level = 3
+[profile.dev.package.zune-core]
+opt-level = 3
+
 [profile.release]
 # 面向桌面分发：体积小、热路径（缩略图解码/缩放）保留优化
 opt-level = 3

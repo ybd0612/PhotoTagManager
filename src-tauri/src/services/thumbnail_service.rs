@@ -286,22 +286,20 @@ fn generate_thumbnail(abs_path: &str) -> Option<Vec<u8>> {
         1
     };
     let img = decode_limited(path)?;
-    let img = apply_orientation(img, orientation);
-
-    // into_rgb8 直接消费原图缓冲，避免 to_rgb8 的整图拷贝
+    // 先把 EXIF 转正放到「缩略图缩放之后」：iPhone 竖拍 6048×8064 全图旋转要 ~205ms，
+    // 缩到 320px 级别再旋转几乎零成本。plan_thumb_dims 按「旋转后的宽高」反算缩放目标，
+    // 保证最终尺寸与「先转正再等比缩放」完全一致（旋转类 5–8 会互换宽高）。
+    let (pre_w, pre_h) = plan_thumb_dims(img.width(), img.height(), orientation);
     let rgb = img.into_rgb8();
-    let scaled: image::RgbImage = if rgb.width() > THUMB_SIZE {
-        // 只按宽缩放，高度按比例——与 sharp 的 resize({width:320}) 一致。
-        // thumbnail() 是 image 专为缩略图做的盒式面积采样（内部先 2 的幂粗降再精修），
-        // 实测比 resize(Triangle) 再快 ~2.8 倍（11ms vs 31ms），输出尺寸精确等比，
-        // 320px 缩略图画质足够。配合 Cargo.toml 给 dev 的 image/本 crate 开优化，
-        // 是纯 PNG 大目录吞吐提上去的关键。
-        let new_h =
-            (((rgb.height() as u64) * (THUMB_SIZE as u64)) / (rgb.width() as u64)).max(1) as u32;
-        image::imageops::thumbnail(&rgb, THUMB_SIZE, new_h)
+    // into_rgb8 直接消费原图缓冲，避免 to_rgb8 的整图拷贝。
+    // thumbnail() 是 image 专为缩略图做的盒式面积采样（内部先 2 的幂粗降再精修），
+    // 实测比 resize(Triangle) 再快 ~2.8 倍且输出尺寸精确等比，320px 缩略图画质足够。
+    let scaled: image::RgbImage = if (rgb.width(), rgb.height()) != (pre_w, pre_h) {
+        image::imageops::thumbnail(&rgb, pre_w, pre_h)
     } else {
         rgb
     };
+    let scaled = apply_orientation(image::DynamicImage::ImageRgb8(scaled), orientation).into_rgb8();
 
     let mut out: Vec<u8> = Vec::new();
     let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, THUMB_JPEG_QUALITY);
@@ -313,6 +311,27 @@ fn generate_thumbnail(abs_path: &str) -> Option<Vec<u8>> {
     )
     .ok()?;
     Some(out)
+}
+
+/// 计算「先缩后转正」时缩放阶段的目标尺寸 (pre_w, pre_h)。
+/// 旋转类 orientation（5–8）会互换宽高，所以按旋转后宽 320 等比反算，
+/// 再把宽高换回来作为缩放目标，旋转后即得 (320, dst_h) 或 (dst_w, 320)。
+fn plan_thumb_dims(w: u32, h: u32, orientation: u32) -> (u32, u32) {
+    let rotates = matches!(orientation, 5..=8);
+    let (rot_w, rot_h) = if rotates { (h, w) } else { (w, h) };
+    let (dst_w, dst_h) = if rot_w > THUMB_SIZE {
+        (
+            THUMB_SIZE,
+            (((rot_h as u64) * (THUMB_SIZE as u64)) / (rot_w as u64)).max(1) as u32,
+        )
+    } else {
+        (rot_w, rot_h)
+    };
+    if rotates {
+        (dst_h, dst_w)
+    } else {
+        (dst_w, dst_h)
+    }
 }
 
 /// 受限解码：超宽高或超分配的图直接放弃，避免瞬时内存尖峰
@@ -500,5 +519,18 @@ mod tests {
             "缩略图应按宽等比缩放"
         );
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn plan_thumb_dims_matches_orientation() {
+        // 「先缩后转正」必须与「先转正再等比缩放」输出同尺寸，尤其旋转类(5–8)互换宽高。
+        // 例：8064x6048 + orientation=6（顺时针 90°）→ 转正后 6048x8064 → 缩到 320x426；
+        // 反推缩放目标 (426, 320)，旋转后正好 320x426。
+        assert_eq!(plan_thumb_dims(8064, 6048, 6), (426, 320));
+        assert_eq!(plan_thumb_dims(8064, 6048, 1), (320, 240));
+        assert_eq!(plan_thumb_dims(640, 320, 1), (320, 160));
+        // 小图不放大：返回原尺寸（旋转类之后靠 apply_orientation 换成 100x200）
+        assert_eq!(plan_thumb_dims(200, 100, 6), (200, 100));
+        assert_eq!(plan_thumb_dims(200, 100, 1), (200, 100));
     }
 }
