@@ -1,7 +1,10 @@
 //! 缩略图生成（替代 sharp / nativeImage）。
 //! - 磁盘缓存命中直接返回路径（key = sha1(absPath:mtimeMs:size)，与 Electron 同一算法）
 //! - 解码 image、Lanczos3 缩放至 320px 宽，JPEG 质量 80
-//! - 独立 rayon 池限 8 并发 worker（不用全局池，避免与扫描抢线程；峰值内存 ≈ 8 × 单张解码量）
+//! - 固定 8 个常驻 worker 线程 + 条件变量（不用全局池，避免与扫描抢线程；峰值内存 ≈ 8 × 单张解码量）。
+//!   旧实现「running 原子计数 + 每请求 pool.spawn」有致命隐患：任一 worker 因畸形图 panic 时
+//!   `running.fetch_sub` 不会执行，名额永久泄漏，并发逐次塌缩，表现为「用着用着突然卡住不出图」。
+//!   常驻线程 + catch_unwind 单张兜底后，名额恒定、永不泄漏。
 //! - **视口优先 + 批内有序队列（2026-12-25 修「滚动后乱序/慢」）**：
 //!   前端把一屏按屏幕顺序的 absPaths 一次批量交来，后端用这批**替换**旧 pending 队列
 //!   （已滚走的旧屏任务直接丢弃 = 视口优先），worker 从队头 FIFO 取 = 从前往后按序出图。
@@ -17,9 +20,9 @@
 
 use std::collections::{HashSet, VecDeque};
 use std::fs;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 
 use crate::shared::types::{ThumbSource, ThumbnailResult};
 
@@ -40,34 +43,37 @@ pub struct ThumbnailService {
     queue: ThumbQueue,
 }
 
-/// 队列与 worker 调度的内核。字段全部 Arc 化：worker 线程持有克隆体自循环取任务，
-/// 不需要每次都从 ThumbnailService 重新派发（旧实现每请求 spawn 一个任务，瞬间灌爆池）。
+/// 队列与 worker 调度的内核。字段全部 Arc 化：固定 MAX_CONCURRENCY 个常驻 worker 线程持有克隆体，
+/// 阻塞在 condvar 上等任务；新一屏整批替换 pending 后 notify_all 唤醒，永不 spawn/退出、名额恒定。
 #[derive(Clone)]
 struct ThumbQueue {
     cache_dir: PathBuf,
-    pool: Arc<rayon::ThreadPool>,
     /// 待生成队列：新一屏按序**替换**旧队列，worker 从队头 FIFO 取（视口优先 + 批内有序，见文件头注释）
     pending: Arc<Mutex<VecDeque<String>>>,
-    /// 存活 worker 数：pump 用它把并发钉在 MAX_CONCURRENCY
-    running: Arc<AtomicUsize>,
+    /// 队列非空 / 替换时唤醒常驻 worker
+    cond: Arc<Condvar>,
     on_ready: Arc<Mutex<Option<ReadyCb>>>,
 }
 
 impl ThumbnailService {
     pub fn new(cache_dir: impl Into<PathBuf>) -> Self {
-        let pool = rayon::ThreadPoolBuilder::new()
-            .num_threads(MAX_CONCURRENCY)
-            .build()
-            .expect("构建缩略图线程池失败");
-        Self {
-            queue: ThumbQueue {
-                cache_dir: cache_dir.into(),
-                pool: Arc::new(pool),
-                pending: Arc::new(Mutex::new(VecDeque::new())),
-                running: Arc::new(AtomicUsize::new(0)),
-                on_ready: Arc::new(Mutex::new(None)),
-            },
+        let queue = ThumbQueue {
+            cache_dir: cache_dir.into(),
+            pending: Arc::new(Mutex::new(VecDeque::new())),
+            cond: Arc::new(Condvar::new()),
+            on_ready: Arc::new(Mutex::new(None)),
+        };
+        // 固定常驻 worker：无 running 计数、无 panic 名额泄漏，任务到来即刻响应
+        for i in 0..MAX_CONCURRENCY {
+            let worker = queue.clone();
+            let spawned = std::thread::Builder::new()
+                .name(format!("ptm-thumb-{i}"))
+                .spawn(move || worker.run_worker_loop());
+            if spawned.is_err() {
+                log::warn!("启动常驻缩略图 worker {i} 失败");
+            }
         }
+        Self { queue }
     }
 
     #[allow(dead_code)]
@@ -99,7 +105,7 @@ impl ThumbnailService {
         }
         // 去重：同一文件在队列里只留一份（网格滚动会反复请求同一批）
         if self.queue.enqueue_back(abs_path) {
-            self.queue.pump();
+            self.queue.cond.notify_one();
         }
         placeholder_result(abs_path)
     }
@@ -108,9 +114,7 @@ impl ThumbnailService {
     /// - 命中缓存的立即返回，未命中的按序替换 pending 队列（视口优先 + 批内 FIFO 按序出图）
     /// - 已滚走的旧屏任务被整批丢弃，避免新一屏排在几百张旧图后面或乱序
     pub fn request_batch(&self, abs_paths: &[String]) -> Vec<ThumbnailResult> {
-        let ready = self.queue.plan_batch(abs_paths);
-        self.queue.pump();
-        ready
+        self.queue.plan_batch(abs_paths)
     }
 }
 
@@ -132,9 +136,9 @@ impl ThumbQueue {
         })
     }
 
-    /// 规划一屏队列：命中缓存的直接收集，未命中的按屏幕顺序整批替换 pending（去重）。
-    /// 与 pump 分离，方便无副作用地单测队列顺序。
-    fn plan_batch(&self, abs_paths: &[String]) -> Vec<ThumbnailResult> {
+    /// 规划一屏队列（纯计算，不碰 pending）：命中缓存的直接收集，未命中的按屏幕顺序去重返回。
+    /// 与「替换 pending + 唤醒」分离，方便无副作用地单测队列顺序（常驻 worker 不会抢队列）。
+    fn plan_batch_items(&self, abs_paths: &[String]) -> (Vec<ThumbnailResult>, VecDeque<String>) {
         let mut ready = Vec::new();
         let mut to_generate = VecDeque::new();
         let mut seen = HashSet::new();
@@ -148,7 +152,18 @@ impl ThumbQueue {
                 to_generate.push_back(abs_path.clone());
             }
         }
+        (ready, to_generate)
+    }
+
+    /// 用规划结果整批替换 pending，并唤醒常驻 worker。
+    fn plan_batch(&self, abs_paths: &[String]) -> Vec<ThumbnailResult> {
+        let (ready, to_generate) = self.plan_batch_items(abs_paths);
+        let has_work = !to_generate.is_empty();
         *self.pending.lock().unwrap() = to_generate;
+        if has_work {
+            // 新一屏已就位且已释放锁，唤醒所有空闲常驻 worker 立刻开干
+            self.cond.notify_all();
+        }
         ready
     }
 
@@ -163,44 +178,21 @@ impl ThumbQueue {
         true
     }
 
-    /// 队列非空且没有满编 worker 时，拉起一个。
-    /// worker 在**干活前**才从队头 pop（而不是派发时 pop），这样新一屏替换队列后，待命 worker 会立刻取到新任务。
-    fn pump(&self) {
-        // 快速闸门：满编直接返回；未满编才尝试抢占名额
-        if self.running.load(Ordering::Acquire) >= MAX_CONCURRENCY {
-            return;
-        }
-        if self.pending.lock().unwrap().is_empty() {
-            return;
-        }
+    /// 常驻 worker 主循环：队列空就阻塞等待，有任务就从队头取一个生成并回推。
+    /// catch_unwind 兜住单张异常（畸形图解码 panic 等），worker 绝不退出、并发名额恒定。
+    fn run_worker_loop(&self) {
         loop {
-            let current = self.running.load(Ordering::Acquire);
-            if current >= MAX_CONCURRENCY {
-                return;
-            }
-            if self
-                .running
-                .compare_exchange_weak(current, current + 1, Ordering::AcqRel, Ordering::Acquire)
-                .is_ok()
-            {
-                break;
-            }
-        }
-        let worker = self.clone();
-        self.pool.spawn(move || worker.run_worker());
-    }
-
-    /// worker 主循环：取一个、生成一个、回推一个；取空即退出并让出名额。
-    fn run_worker(&self) {
-        loop {
-            let Some(abs_path) = self.pending.lock().unwrap().pop_front() else {
-                break;
+            let abs_path = {
+                let mut q = self.pending.lock().unwrap();
+                loop {
+                    match q.pop_front() {
+                        Some(p) => break p,
+                        None => q = self.cond.wait(q).unwrap(),
+                    }
+                }
             };
-            self.generate_one(&abs_path);
+            let _ = catch_unwind(AssertUnwindSafe(|| self.generate_one(&abs_path)));
         }
-        self.running.fetch_sub(1, Ordering::AcqRel);
-        // 让出名额的窗口里可能有新请求入队且没人拉 worker——补一次泵，队列不会被搁置
-        self.pump();
     }
 
     /// 生成单张并回推。cache_path_for 此刻重算，键以当前磁盘状态为准
@@ -477,19 +469,15 @@ mod tests {
         let _old_b = make("old_b.png");
         let c = make("c.png");
         let d = make("d.png");
-        // 先把旧屏塞进队列（模拟已滚走的旧任务）
-        *svc.queue.pending.lock().unwrap() = VecDeque::from(vec![_old_a.clone(), _old_b.clone()]);
         // 新一屏按屏幕顺序 c、d 批量请求，并故意重复一次 c
-        let ready = svc.queue.plan_batch(&[c.clone(), d.clone(), c.clone()]);
+        let (ready, drained) = svc
+            .queue
+            .plan_batch_items(&[c.clone(), d.clone(), c.clone()]);
         assert!(ready.is_empty(), "未生成缓存的文件不应立即返回 Cache");
-        let drained: Vec<String> = {
-            let mut q = svc.queue.pending.lock().unwrap();
-            std::iter::from_fn(|| q.pop_front()).collect()
-        };
         assert_eq!(
-            drained,
+            Vec::<String>::from(drained),
             vec![c, d],
-            "新一屏必须整批替换旧队列、按屏幕顺序排列且去重"
+            "新一屏必须按屏幕顺序排列且去重"
         );
         let _ = fs::remove_dir_all(&dir);
     }

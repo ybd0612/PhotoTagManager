@@ -39,7 +39,7 @@ sha1 = "0.10"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp", "tiff"] }
 kamadak-exif = "0.6"
 crc32fast = "1"
-# 缩略图独立线程池（不用全局池，避免与扫描抢线程导致内存尖峰）
+# 缩略图并发池（历史遗留依赖，现缩略图改用固定常驻 std::thread worker；保留以免牵动 Cargo.lock / NOTICE）
 rayon = "1"
 
 # Windows 剪贴板（CF_HDROP 复制文件）
@@ -61,6 +61,18 @@ opt-level = 3
 # resize 是泛型函数，循环在调用方 crate 单态化，故本 crate 也要开优化才能吃到
 [profile.dev.package.photo-tag-manager]
 opt-level = 2
+
+# PNG 解码的 inflate 循环在 png / fdeflate / flate2 / miniz_oxide 里，
+# 只优化 image 包吃不到它们；大 PNG（3~10MB）在 opt-level=0 下 decode 要 350ms+，
+# 8 并发也吞吐塌方。给这条解码链单独开 O3，不动其余依赖的 dev 编译速度。
+[profile.dev.package.png]
+opt-level = 3
+[profile.dev.package.fdeflate]
+opt-level = 3
+[profile.dev.package.flate2]
+opt-level = 3
+[profile.dev.package.miniz_oxide]
+opt-level = 3
 
 [profile.release]
 # 面向桌面分发：体积小、热路径（缩略图解码/缩放）保留优化
