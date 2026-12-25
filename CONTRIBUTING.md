@@ -22,6 +22,15 @@
 - **类型统一**：跨边界数据结构只放 `shared/types.ts`，Rust 侧对应结构在 `src-tauri/src/shared/types.rs`；新增偏好字段时须同步更新 Rust `prefs_set` 白名单（`tests/structuralPins.test.ts` 会校验）。
 - **命令层薄**：`#[tauri::command]` 只做入参校验与调用服务，业务逻辑放 `src-tauri/src/services/`（脱离 Tauri 上下文可测）；统一经 `PtmError` + `IpcResult<T>` 返回，不让异常穿透前端。
 
+## 界面与特效规范
+
+前端 UI 写法默认遵循 [docs/UI_STANDARDS.md](docs/UI_STANDARDS.md)，核心约定：
+
+- **组件分工**：交互组件用 MUI 5，布局间距用 Tailwind，配色/圆角/动效只在 `src/theme/tokens.ts` 一处维护；进场动效用 animate.css、加载态用 SpinKit、空状态底纹用 pattern.css、装饰图标用 RemixIcon，Nord 色值与 hyperui 片段按「借」引入（不装包）。
+- **默认带特效**：新增弹层、空状态、卡片、加载态时默认配以进场/悬停/呼吸动效，日常可见，不必逐次提醒。
+- **特效必须有开关**：任何动画、过渡、加载态都要能被设置「常规」分区的「减少动画效果」（`reducedMotion`）与系统 `prefers-reduced-motion` 一键降级（`html[data-reduce-motion]`）；新增偏好字段须同步 TS/Rust 白名单与 `structuralPins` 测试。
+- **许可**：引入新的视觉依赖时同步更新 `scripts/gen-notice.cjs` 与 `NOTICE`。
+
 ## 开发环境
 
 见 [README.md](README.md) 的「环境依赖」与「快速开始」。
