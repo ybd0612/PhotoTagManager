@@ -137,6 +137,20 @@ export default function App(): JSX.Element {
     };
   }, []);
 
+  // 全局禁用 WebView 原生右键菜单：Tauri 2.13 无 set_context_menu_enabled API，
+  // 且项目未设置原生菜单，右键弹出的是浏览器式原生菜单。统一在文档级拦截默认行为，
+  // 只保留 FolderTree / ThumbnailGrid / PreviewOverlay 三处自写的功能型右键菜单
+  //（它们各自的 onContextMenu 已自行 preventDefault 并打开 MUI Menu，不受本监听影响）。
+  useEffect(() => {
+    const blockNativeContextMenu = (e: MouseEvent): void => {
+      e.preventDefault();
+    };
+    document.addEventListener('contextmenu', blockNativeContextMenu, true);
+    return () => {
+      document.removeEventListener('contextmenu', blockNativeContextMenu, true);
+    };
+  }, []);
+
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
