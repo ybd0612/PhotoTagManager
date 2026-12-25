@@ -1,16 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import {
-  Box,
-  Chip,
-  Divider,
-  IconButton,
-  ListSubheader,
-  Menu,
-  MenuItem,
-  Stack,
-  Tooltip,
-  Typography,
-} from '@mui/material';
+import { Box, Chip, Divider, IconButton, ListSubheader, Menu, MenuItem, Typography } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
@@ -33,7 +22,7 @@ import type { RootActions } from '../hooks/useRootActions';
  * - 根作为顶层节点，子目录缩进在所属根下；同名根与同名子目录不再分处两块面板
  * - 展开态与隐藏集一律以 rootKey(rootId, relPath) 为键，按根分桶不互串
  * - 隐藏与恢复全部在右键菜单里：树不显示隐藏目录（没有查看开关），右键某行就列出它子树内的隐藏项
- * - 树头只留「添加根目录」；重新扫描由每行右键菜单发起，对那一行所属的根生效
+ * - 添加根目录与重新扫描都在目录行右键菜单中；重新扫描作用于右键行所属的根
  * - 右键菜单按行类型渲染，不给点不到的灰项：根行没有「隐藏文件夹」，目录行没有「改别名」「删除根目录」
  * - 「取消隐藏」按子树实际隐藏项渲染：0 项整块不出现（旧版是永久灰掉的哑项——能右键到的行必然不在
  *   隐藏集里）、1 项单行、≥2 项平铺成「全部恢复（N）」+ 逐项
@@ -219,9 +208,13 @@ export function FolderTree({ rootActions }: { rootActions: RootActions }): JSX.E
     }
   };
 
-  const handleMenuAction = (action: 'open' | 'hide' | 'rescan' | 'rename' | 'remove'): void => {
+  const handleMenuAction = (action: 'add' | 'open' | 'hide' | 'rescan' | 'rename' | 'remove'): void => {
     const target = menu;
     setMenu(null);
+    if (action === 'add') {
+      void rootActions.addRoot();
+      return;
+    }
     if (!target) return;
     const root = rootById.get(target.rootId);
     if (!root) return;
@@ -315,47 +308,6 @@ export function FolderTree({ rootActions }: { rootActions: RootActions }): JSX.E
     menu === null || menu.relPath === '' ? path : path.slice(menu.relPath.length + 1);
   return (
     <Box className="flex h-full flex-col">
-      <Stack
-        direction="row"
-        alignItems="center"
-        justifyContent="space-between"
-        className="ptm-band-row shrink-0 px-2 py-2"
-      >
-        <Typography variant="subtitle2" color="text.secondary" className="pl-1">
-          图库 · {roots.length} 个目录
-        </Typography>
-        <Stack direction="row" alignItems="center" spacing={0.25}>
-          {/* 拖拽排序没有明显把手，靠一次说明让用户知道目录行能拖；只有一个目录时排了也看不出差别，不提示 */}
-          {roots.length > 1 && (
-            <Tooltip title="拖动目录行可调整顺序">
-              <Typography variant="caption" color="text.secondary" className="cursor-help">
-                可拖动排序
-              </Typography>
-            </Tooltip>
-          )}
-          <Tooltip title="添加目录">
-            <IconButton size="small" aria-label="添加目录" onClick={() => void rootActions.addRoot()}>
-              <AddIcon fontSize="small" />
-            </IconButton>
-          </Tooltip>
-        </Stack>
-      </Stack>
-
-      {/*
-       * 标题与树之间只放一条又窄又居中的分割线。原先是通栏 border-b：它要和右边那条线对齐才好看，
-       * 而两行内容高度不同，对齐不上就成了两根错位的长线（用户就是这么报的）。
-       * 居中的窄线不声称"整行到此为止"，所以不参与跨栏对齐，怎么都不会打架。
-       */}
-      <Box className="flex shrink-0 justify-center" sx={{ height: 11 }}>
-        {/**
-         * 尺寸必须带单位。MUI 的 sx 里 `height: 1` / `width: 1` 不是 1px，而是"占父级的 100%"，
-         * `borderRadius: 1` 也不是 1px，而是主题 shape 圆角的 1 倍（本项目 = 12px）。
-         * 上一版这么写，量出来是 20×11px、圆角 12px 的一个粗块——用户说"不是这个意思，是很窄的线"
-         * 说的就是它。jsdom 量不到，是活窗口 CDP 实测发现的。
-         */}
-        <Box sx={{ width: 20, height: '1px', borderRadius: 0, bgcolor: 'var(--ptm-hairline)' }} />
-      </Box>
-
       <Box
         className="min-h-0 flex-1 overflow-auto py-1"
         role="tree"
@@ -364,7 +316,7 @@ export function FolderTree({ rootActions }: { rootActions: RootActions }): JSX.E
       >
         {rows.length === 0 && (
           <Typography variant="body2" color="text.secondary" className="px-3 py-2">
-            还没有目录，点上方「添加目录」
+            还没有目录，请从空状态添加
           </Typography>
         )}
         {rows.map((row) => (
@@ -414,6 +366,10 @@ export function FolderTree({ rootActions }: { rootActions: RootActions }): JSX.E
         anchorReference="anchorPosition"
         anchorPosition={menu ? { top: menu.mouseY, left: menu.mouseX } : undefined}
       >
+        <MenuItem onClick={() => handleMenuAction('add')}>
+          <AddIcon fontSize="small" sx={{ mr: 1 }} />
+          添加目录
+        </MenuItem>
         <MenuItem onClick={() => handleMenuAction('open')}>
           <FolderOpenIcon fontSize="small" sx={{ mr: 1 }} />
           在资源管理器中打开

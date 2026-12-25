@@ -260,22 +260,28 @@ describe('批次2 G6 顶栏', () => {
     expect(screen.queryByTestId('update-notice')).toBeNull();
   });
 
-  it('批次4 整改后：添加目录在树头，重新扫描改由树行右键菜单发起（常驻图标已撤）', () => {
+  it('添加目录从目录行右键菜单发起，重新扫描仍作用于右键行所属根', async () => {
     seedGallery();
     render(<AppLayout />);
     const header = screen.getByRole('banner');
     expect(within(header).queryByRole('button', { name: '添加目录' })).toBeNull();
     expect(within(header).queryByRole('button', { name: /重新扫描/ })).toBeNull();
 
-    // 树头只剩加号；那颗常驻刷新图标不再存在
-    expect(screen.getByRole('button', { name: '添加目录' })).toBeTruthy();
+    // 有目录时树头不再显示添加目录入口；每行右键菜单提供添加操作
+    expect(screen.queryByRole('button', { name: '添加目录' })).toBeNull();
     expect(screen.queryByRole('button', { name: '重新扫描当前根目录' })).toBeNull();
 
-    fireEvent.contextMenu(screen.getByRole('treeitem', { name: /目录 截图/ }));
+    const rootRow = screen.getByRole('treeitem', { name: /目录 截图/ });
+    fireEvent.contextMenu(rootRow);
+    fireEvent.click(screen.getByRole('menuitem', { name: '添加目录' }));
+    const api = (window as unknown as { api: PhotoTagApi }).api;
+    await waitFor(() => expect(vi.mocked(api.pickDirectory)).toHaveBeenCalledTimes(1));
+
+    fireEvent.contextMenu(rootRow);
     fireEvent.click(screen.getByRole('menuitem', { name: '重新扫描' }));
     // 关键：真的发起对该行所属根 r1 的重扫，而不是只留一个菜单项
-    const scanStart = (window as unknown as { api: PhotoTagApi }).api.scanStart as ReturnType<typeof vi.fn>;
-    expect(scanStart).toHaveBeenCalledTimes(1);
+    const scanStart = vi.mocked(api.scanStart);
+    await waitFor(() => expect(scanStart).toHaveBeenCalledTimes(1));
     expect(scanStart.mock.calls[0][0]).toBe('r1');
   });
 });
