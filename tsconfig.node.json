@@ -16,5 +16,5 @@
     "outDir": "out/tsc-node",
     "rootDir": "."
   },
-  "include": ["shared", "vite.config.ts", "vitest.config.ts"]
+  "include": ["shared", "vite.config.mts", "vitest.config.mts"]
 }

@@ -41,7 +41,7 @@ Rust 侧（`src-tauri/`）持有文件系统 / XMP / 缩略图 / 回收站 / 持
 | `src-tauri/tauri.conf.json`                                  | 应用标识 `com.ybd0612.phototagmanager`、窗口（`decorations: false` 自绘标题栏）、CSP 与 asset scope、NSIS 打包、updater 端点（`latest.json`） |
 | `src-tauri/Cargo.toml`                                       | Rust 依赖与 release 配置（`opt-level=3` / `lto=thin` / `strip=true`）                                                                         |
 | `src-tauri/capabilities/default.json`                        | 主窗口最小权限声明                                                                                                                            |
-| `vite.config.ts` / `vitest.config.ts`                        | 前端构建（dev 端口 51783，产物 `dist-web/`）与单测                                                                                            |
+| `vite.config.mts` / `vitest.config.mts`                      | 前端构建（dev 端口 51783，产物 `dist-web/`）与单测                                                                                            |
 | `tsconfig.json` + `tsconfig.node.json` + `tsconfig.web.json` | 严格 TS 双工程引用                                                                                                                            |
 
 ### 2.2 共享模块
