@@ -606,6 +606,7 @@ pub async fn prefs_set(patch: serde_json::Value, state: State<'_, AppState>) -> 
         tree_collapsed: pick_bool("treeCollapsed", base.tree_collapsed),
         filter_bar_visible: pick_bool("filterBarVisible", base.filter_bar_visible),
         exif_panel_expanded: pick_bool("exifPanelExpanded", base.exif_panel_expanded),
+        reduced_motion: pick_bool("reducedMotion", base.reduced_motion),
         // 不合法就保留原值：绝不把乱填的东西存进配置再交给代理设置
         proxy_rules: if proxy.ok {
             proxy.value.clone()

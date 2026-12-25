@@ -184,9 +184,14 @@ export interface UiPrefs {
    * **默认展开**：用户明确要求「默认显示，可以折叠，并记住设置」。
    */
   exifPanelExpanded: boolean;
+  /**
+   * 减少动画效果（低性能设备友好）：开启后关闭 animate.css 进场、SpinKit 呼吸点与过渡动画。
+   * 默认关闭 = 全特效；系统级 prefers-reduced-motion 始终作为兜底，与本开关取并集。
+   */
+  reducedMotion: boolean;
 }
 
-/** 默认与既有行为一致：按相对路径升序、最小档缩略图、左栏展开 */
+/** 默认与既有行为一致：按相对路径升序、最小档缩略图、左栏展开、全特效 */
 export const DEFAULT_UI_PREFS: UiPrefs = {
   sortKey: 'name',
   sortDir: 'asc',
@@ -196,6 +201,7 @@ export const DEFAULT_UI_PREFS: UiPrefs = {
   treeCollapsed: false,
   filterBarVisible: true,
   exifPanelExpanded: true,
+  reducedMotion: false,
 };
 
 /** 移到回收站的结果：逐条给失败原因，部分失败不允许静默 */

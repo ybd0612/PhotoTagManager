@@ -15,7 +15,6 @@ import {
 } from '@mui/material';
 import FolderOpenIcon from '@mui/icons-material/FolderOpen';
 import StopCircleIcon from '@mui/icons-material/StopCircle';
-import PhotoLibraryIcon from '@mui/icons-material/PhotoLibrary';
 import SettingsIcon from '@mui/icons-material/Settings';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
@@ -480,19 +479,43 @@ export function AppLayout(): JSX.Element {
   );
 }
 
+/**
+ * 空目录引导：hyperui 卡片式空状态 + pattern.css 点阵底纹 + remixicon 图标 + animate.css 进场。
+ * 底纹用 currentColor 着色，所以随主题 accent 走；动画类由 html[data-reduce-motion=true] 统一降级。
+ */
 function EmptyState({ onPick }: { onPick: () => void }): JSX.Element {
   return (
-    <Box className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4">
-      <PhotoLibraryIcon sx={{ fontSize: 88, color: '#c7d2fe' }} />
-      <Typography variant="h6" color="text.secondary">
-        添加一个或多个图片目录，起个名字方便管理
-      </Typography>
-      <Typography variant="body2" color="text.disabled">
-        例如：A 目录起别名「照片」，B 目录起别名「资料」；支持 JPG / PNG / WebP / RAW / HEIC / TIFF
-      </Typography>
-      <Button variant="contained" size="large" startIcon={<FolderOpenIcon />} onClick={onPick}>
-        添加目录
-      </Button>
+    <Box
+      className="pattern-dots-md flex min-h-0 flex-1 items-center justify-center p-6"
+      // pattern.css 用 currentColor 画点：给低透明 accent 就是淡蓝底纹，且不影响卡片子树
+      sx={{ color: 'rgba(94, 129, 172, 0.22)' }}
+    >
+      <Stack
+        className="animate__animated animate__fadeInUp"
+        alignItems="center"
+        spacing={2}
+        sx={{
+          maxWidth: 480,
+          px: 6,
+          py: 5,
+          borderRadius: 'var(--ptm-r-lg)',
+          bgcolor: 'background.paper',
+          border: '1px solid',
+          borderColor: 'divider',
+          boxShadow: 'var(--ptm-shadow-pop)',
+        }}
+      >
+        <i className="ri-folder-add-line" style={{ fontSize: 56, color: 'var(--ptm-accent)' }} aria-hidden="true" />
+        <Typography variant="h6" color="text.secondary">
+          添加一个或多个图片目录，起个名字方便管理
+        </Typography>
+        <Typography variant="body2" color="text.disabled" textAlign="center">
+          例如：A 目录起别名「照片」，B 目录起别名「资料」；支持 JPG / PNG / WebP / RAW / HEIC / TIFF
+        </Typography>
+        <Button variant="contained" size="large" startIcon={<FolderOpenIcon />} onClick={onPick}>
+          添加目录
+        </Button>
+      </Stack>
     </Box>
   );
 }

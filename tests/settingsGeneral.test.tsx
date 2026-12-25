@@ -64,11 +64,12 @@ beforeEach(() => {
 });
 
 describe('设置对话框 · 常规分区', () => {
-  it('只剩扫描完成与网络代理两项真生效偏好，且不再写"暂无常规设置项"', () => {
+  it('常规分区只放真生效偏好（扫描完成、减少动画效果、网络代理），且不再写"暂无常规设置项"', () => {
     render(<SettingsDialog open onClose={() => undefined} update={updateStub()} />);
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).queryByText(/暂无常规设置/)).toBeNull();
     expect(within(dialog).getByRole('checkbox', { name: /扫描完成后/ })).toBeTruthy();
+    expect(within(dialog).getByRole('checkbox', { name: /减少动画效果/ })).toBeTruthy();
     expect(within(dialog).getByRole('textbox', { name: '网络代理地址' })).toBeTruthy();
   });
 
@@ -103,10 +104,9 @@ describe('设置对话框 · 常规分区', () => {
     // 正文一开始不在 DOM 里，才说明它真被收起来了而不是只是变小
     expect(within(dialog).queryByText(/默认关闭：状态栏已常驻/)).toBeNull();
     const hints = within(dialog).getAllByRole('button', { name: '说明' });
-    // 2026-10-20：AI 功能整体移除后，「常规」分区剩两个说明
-    // （扫描完成提示、代理说明）——原先的「模型下载」那条已随 AI 分区一起删掉。
-    expect(hints).toHaveLength(2);
-    fireEvent.mouseOver(hints[1]);
+    // 常规分区三条说明：扫描完成、减少动画效果、网络代理（顺序与 GeneralPane 一致）
+    expect(hints).toHaveLength(3);
+    fireEvent.mouseOver(hints[2]);
     await waitFor(() => expect(screen.getByRole('tooltip')).toBeTruthy());
     expect(screen.getByRole('tooltip').textContent).toContain('代理只用于应用的网络请求');
   });
@@ -145,6 +145,30 @@ describe('G8 新偏好 scanDoneToast —— 必须真接上扫描完成这条链
     useAppStore.setState({ scanDoneToast: false });
     await useAppStore.getState().loadUiPrefs();
     expect(useAppStore.getState().scanDoneToast).toBe(true);
+  });
+});
+
+describe('减少动画效果偏好 —— 必须真接上落盘与读回', () => {
+  it('开关拨一下 → store.reducedMotion 变 true 并落盘', () => {
+    render(<SettingsDialog open onClose={() => undefined} update={updateStub()} />);
+    const sw = screen.getByRole('checkbox', { name: /减少动画效果/ });
+    expect(sw.checked).toBe(false);
+    fireEvent.click(sw);
+    expect(useAppStore.getState().reducedMotion).toBe(true);
+    expect(api.setPrefs).toHaveBeenCalledWith({ reducedMotion: true });
+  });
+
+  it('控件初值从 store 读回', () => {
+    useAppStore.setState({ reducedMotion: true });
+    render(<SettingsDialog open onClose={() => undefined} update={updateStub()} />);
+    expect(screen.getByRole('checkbox', { name: /减少动画效果/ }).checked).toBe(true);
+  });
+
+  it('重启读回：loadUiPrefs 逐字段赋值，漏了这个字段就会在这里红', async () => {
+    api.getPrefs.mockResolvedValue(ok({ ...DEFAULT_UI_PREFS, reducedMotion: true }));
+    useAppStore.setState({ reducedMotion: false });
+    await useAppStore.getState().loadUiPrefs();
+    expect(useAppStore.getState().reducedMotion).toBe(true);
   });
 });
 

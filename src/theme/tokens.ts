@@ -56,12 +56,17 @@ const surface = {
   pressed: 'rgba(28, 32, 39, 0.085)',
 };
 
+/**
+ * 主色取 Nord（北极蓝配色方案）的 frost 蓝档：nord10 #5e81ac / nord9 #81a1c1。
+ * 只借色值、不引 npm 包：nord 的官方包只是配色 JSON（且带 CC-BY-SA），
+ * 填进这唯一事实源即可让 MUI 主题与 Tailwind 类同步换肤，不留第二个依赖与许可负担。
+ */
 const accent = {
-  main: '#4f46e5',
-  light: '#818cf8',
-  dark: '#4338ca',
+  main: '#5e81ac',
+  light: '#81a1c1',
+  dark: '#4c688c',
   /** 选中行底色：主色低透明，而不是另挑一个蓝 */
-  soft: 'rgba(79, 70, 229, 0.10)',
+  soft: 'rgba(94, 129, 172, 0.12)',
   onColor: '#ffffff',
 };
 
@@ -101,7 +106,7 @@ const overlay = {
   /** placeholder：0.45 会连「这里能输入」都提示不出来 */
   fieldPlaceholder: 'rgba(255,255,255,0.6)',
   /** focus 态描边，取主题 primary.light */
-  focus: '#818cf8',
+  focus: '#81a1c1',
 };
 
 /**

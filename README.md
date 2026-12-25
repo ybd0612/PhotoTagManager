@@ -32,6 +32,7 @@
 - **缩略图网格**：虚拟滚动、列宽自适应，小/中/大三档（与设置里同一个开关），GIF/WebP 直接原图预览
 - **大图预览**：滚轮缩放（光标为中心）、拖动平移、双击还原、`←/→` 翻页、`Ctrl+C` 把文件复制到剪贴板、双色显示绝对路径
 - **界面细节**：顶栏由应用自绘（与原生标题栏无色差）、左栏折叠改成贴在左右分界线上的箭头把手（`Ctrl + B` 同样可折叠/展开）、系统托盘常驻；当前目录的名称与绝对路径常驻底部状态栏，点一下即复制完整路径
+- **视觉与性能档位**：Nord 北极蓝配色 + 空状态卡片底纹/进场动画 + 缩略图加载呼吸点；设置「常规」分区可开「减少动画效果」供低性能设备关闭全部动效，与系统「减少动态效果」取并集
 
 ### 整理
 
@@ -55,7 +56,7 @@ JPG / JPEG / PNG / WebP / GIF / BMP / TIFF / HEIC / HEIF / RAW / CR2 / CR3 / NEF
 Tauri v2 + Rust（edition 2021）+ React 18 + TypeScript（Vite + MUI + Tailwind CSS + zustand + react-window）+ Vitest
 
 - **Rust 后端**：`tauri` 插件（single-instance / log / dialog / opener / updater）、`image`（Lanczos3）、`kamadak-exif`、`rayon`、`trash`、`windows`、`serde`、`thiserror`
-- **WebView 前端**：React 18、MUI 5、Tailwind CSS 3、zustand 4、react-window 1.8
+- **WebView 前端**：React 18、MUI 5、Tailwind CSS 3、zustand 4、react-window 1.8；视觉库 animate.css（进场动画）、SpinKit（缩略图加载指示）、pattern.css（空状态底纹）、RemixIcon（图标字体），配色参考 Nord 色值
 - **构建与测试**：Vite 5、TypeScript 5.5、Vitest 2、Testing Library；Rust `cargo fmt` / `cargo clippy` / `cargo test`
 
 架构与安全边界详见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)。

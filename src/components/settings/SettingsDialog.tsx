@@ -35,6 +35,8 @@ import type { UpdateController } from '../../hooks/useUpdate';
 function GeneralPane(): JSX.Element {
   const scanDoneToast = useAppStore((s) => s.scanDoneToast);
   const setScanDoneToast = useAppStore((s) => s.setScanDoneToast);
+  const reducedMotion = useAppStore((s) => s.reducedMotion);
+  const setReducedMotion = useAppStore((s) => s.setReducedMotion);
 
   return (
     <Stack spacing={2} data-testid="settings-general">
@@ -52,6 +54,22 @@ function GeneralPane(): JSX.Element {
             />
           }
           label="扫描完成后弹出提示"
+        />
+      </Stack>
+      <Stack direction="row" spacing={1.5} alignItems="center">
+        <Stack direction="row" spacing={0.5} alignItems="center" sx={{ width: 96, flexShrink: 0 }}>
+          <Typography variant="body2">动画效果</Typography>
+          <Hint text="开启后停用预览进场、缩略图呼吸点与过渡动画，低性能设备更流畅；关闭则展示完整特效。系统级「减少动态效果」始终优先。" />
+        </Stack>
+        <FormControlLabel
+          control={
+            <Switch
+              checked={reducedMotion}
+              onChange={(e) => setReducedMotion(e.target.checked)}
+              inputProps={{ 'aria-label': '减少动画效果' }}
+            />
+          }
+          label="减少动画效果（低性能设备）"
         />
       </Stack>
       <Divider />

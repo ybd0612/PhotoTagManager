@@ -27,9 +27,13 @@
     "@mui/icons-material": "^5.16.0",
     "@mui/material": "^5.16.0",
     "@tauri-apps/api": "2.13.0",
+    "animate.css": "^4.1.1",
+    "pattern.css": "^1.0.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-window": "^1.8.10",
+    "remixicon": "^4.9.1",
+    "spinkit": "^2.0.1",
     "zustand": "^4.5.0"
   },
   "devDependencies": {

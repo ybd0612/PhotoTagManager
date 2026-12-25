@@ -44,8 +44,9 @@ type GridKeyEvent = Pick<KeyboardEvent, 'key' | 'shiftKey' | 'ctrlKey' | 'altKey
   target?: EventTarget | null;
 };
 
+/** 缩略图生成前的纯色底：加载提示交给叠加的 SpinKit 呼吸点，不在这里画文字以免重叠 */
 const PLACEHOLDER = `data:image/svg+xml;utf8,${encodeURIComponent(
-  `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="140"><rect width="100%" height="100%" fill="#f1f3f6"/><text x="50%" y="50%" fill="#8a929e" font-size="13" text-anchor="middle" dominant-baseline="middle">加载中…</text></svg>`
+  `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="140"><rect width="100%" height="100%" fill="#f1f3f6"/></svg>`
 )}`;
 
 /** 多标签筛选：AND（默认，更精确）/ OR */
@@ -683,6 +684,18 @@ export function ThumbnailGrid(): JSX.Element {
               loading="lazy"
               className="h-full w-full object-cover"
               draggable={false}
+            />
+          )}
+          {/* 缩略图仍在生成时叠一个 SpinKit 呼吸点；就绪后随 img 一起被真实画面盖住 */}
+          {!imageError && !directPreview && !thumb && (
+            <Box
+              className="sk-pulse pointer-events-none absolute left-1/2 top-1/2"
+              aria-hidden="true"
+              sx={{
+                '--sk-size': '18px',
+                '--sk-color': 'var(--ptm-accent)',
+                transform: 'translate(-50%, -50%)',
+              }}
             />
           )}
           {/* 选中标记 */}

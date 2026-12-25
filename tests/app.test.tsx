@@ -85,6 +85,7 @@ function createMockApi(): PhotoTagApi {
         treeCollapsed: false,
         filterBarVisible: true,
         exifPanelExpanded: true,
+        reducedMotion: false,
       },
     })),
     setPrefs: vi.fn(async () => ({
@@ -98,6 +99,7 @@ function createMockApi(): PhotoTagApi {
         treeCollapsed: false,
         filterBarVisible: true,
         exifPanelExpanded: true,
+        reducedMotion: false,
       },
     })),
     windowMinimize: vi.fn(async () => ({ ok: true as const, data: undefined })),

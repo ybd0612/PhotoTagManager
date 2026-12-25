@@ -93,6 +93,9 @@ interface AppState {
   filterBarVisible: boolean;
   /** 大图预览左上角 EXIF 面板是否展开（落盘，用户 2026-10-20 明确要求记住） */
   exifPanelExpanded: boolean;
+  /** 减少动画效果（落盘）：低性能设备开启后停用进场动画与呼吸点，默认全特效 */
+  reducedMotion: boolean;
+  setReducedMotion(on: boolean): void;
   toggleExifPanel(): void;
   setNameQuery(query: string): void;
   /** 同一个键再点一次 = 翻转方向；换键 = 该键的默认方向 asc */
@@ -267,6 +270,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   treeCollapsed: DEFAULT_UI_PREFS.treeCollapsed,
   filterBarVisible: DEFAULT_UI_PREFS.filterBarVisible,
   exifPanelExpanded: DEFAULT_UI_PREFS.exifPanelExpanded,
+  reducedMotion: DEFAULT_UI_PREFS.reducedMotion,
 
   setNameQuery: (nameQuery) => set({ nameQuery }),
 
@@ -310,6 +314,11 @@ export const useAppStore = create<AppState>((set, get) => ({
     persistPrefs({ exifPanelExpanded });
   },
 
+  setReducedMotion: (reducedMotion) => {
+    set({ reducedMotion });
+    persistPrefs({ reducedMotion });
+  },
+
   loadUiPrefs: async () => {
     try {
       const prefs = await call(getApi().getPrefs());
@@ -323,6 +332,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         treeCollapsed: prefs.treeCollapsed,
         filterBarVisible: prefs.filterBarVisible,
         exifPanelExpanded: prefs.exifPanelExpanded,
+        reducedMotion: prefs.reducedMotion,
       });
     } catch {
       // 读不到偏好就用默认值，不能因此卡住启动

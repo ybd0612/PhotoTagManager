@@ -108,6 +108,13 @@ export default function App(): JSX.Element {
   // 全局订阅扫描事件（progress/done/error）——唯一订阅者
   useScanSubscriptions();
 
+  // 把「减少动画」偏好同步到根元素，供 index.css 统一降级 animate.css / SpinKit / 过渡动画；
+  // 与系统 prefers-reduced-motion 取并集，任一要求减弱都生效。
+  const reducedMotion = useAppStore((s) => s.reducedMotion);
+  useEffect(() => {
+    document.documentElement.dataset.reduceMotion = reducedMotion ? 'true' : 'false';
+  }, [reducedMotion]);
+
   // 启动加载持久化根列表（R10）；选中第一个根并自动扫描全部根（优先选中根，其余串行后台扫）
   useEffect(() => {
     let cancelled = false;

@@ -258,7 +258,7 @@ export function PreviewOverlay(): JSX.Element | null {
       aria-modal="true"
       aria-labelledby="preview-overlay-title"
       tabIndex={-1}
-      className="fixed inset-0 flex flex-col"
+      className="animate__animated animate__fadeIn fixed inset-0 flex flex-col"
       // 留在 MUI 模态带上：预览里弹出的右键菜单、回收站确认框都是 portal 挂 body、
       // 按这个带（1300）画的，覆盖层一旦抬到它之上就把自家浮层一起压住。
       // 右上角窗口控件由 WindowControls 在预览开着时显式隐藏，不靠这里的层级压它。

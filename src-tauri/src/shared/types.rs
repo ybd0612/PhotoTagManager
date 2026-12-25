@@ -302,9 +302,10 @@ pub struct UiPrefs {
     pub tree_collapsed: bool,
     pub filter_bar_visible: bool,
     pub exif_panel_expanded: bool,
+    pub reduced_motion: bool,
 }
 
-/// 与 shared/types.ts 的 DEFAULT_UI_PREFS 逐项对齐（filterBarVisible/exifPanelExpanded 是 true！）
+/// 与 shared/types.ts 的 DEFAULT_UI_PREFS 逐项对齐（filterBarVisible/exifPanelExpanded 是 true，reducedMotion 是 false）
 impl Default for UiPrefs {
     fn default() -> Self {
         Self {
@@ -316,6 +317,7 @@ impl Default for UiPrefs {
             tree_collapsed: false,
             filter_bar_visible: true,
             exif_panel_expanded: true,
+            reduced_motion: false,
         }
     }
 }
