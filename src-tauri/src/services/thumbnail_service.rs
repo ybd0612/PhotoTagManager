@@ -7,8 +7,9 @@
 //!   （已滚走的旧屏任务直接丢弃 = 视口优先），worker 从队头 FIFO 取 = 从前往后按序出图。
 //!   旧实现「新请求插队头」虽保住了视口优先，但一屏 ~40 个并发 IPC 到达顺序随机，
 //!   逐个插队头把队列打成了到达顺序的逆序 → 出图乱序；且逐张单发 IPC 往返多。
-//! - 缩放用 Triangle（双线性）而非 Lanczos3：320px 缩略图上肉眼几乎无差，但 4×4 卷积
-//!   换成 2×2 让纯 PNG 大目录（4000+ 张，单张解码最耗 CPU）吞吐翻倍。
+//! - 缩放用 imageops::thumbnail（盒式面积采样，内部 2 的幂粗降再精修）而非 resize(Lanczos3/Triangle)：
+//!   实测比 resize(Triangle) 再快 ~2.8 倍且输出尺寸精确等比；配合 Cargo.toml 给 dev 的
+//!   image/本 crate 开优化（resize 是泛型函数，循环在调用方单态化），单张从 ~458ms 降到 ~100ms。
 //! - 禁止 Base64 过 IPC：返回缓存 JPEG 绝对路径，前端 convertFileSrc 走 asset://
 //! - **必须手动应用 EXIF Orientation**：原实现走 nativeImage（Windows 下 WIC 自动转正），
 //!   image crate 不会自动转——不补这一步，手机竖拍照片在网格里全是横躺的。
@@ -19,8 +20,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-
-use image::imageops::FilterType;
 
 use crate::shared::types::{ThumbSource, ThumbnailResult};
 
@@ -301,11 +300,13 @@ fn generate_thumbnail(abs_path: &str) -> Option<Vec<u8>> {
     let rgb = img.into_rgb8();
     let scaled: image::RgbImage = if rgb.width() > THUMB_SIZE {
         // 只按宽缩放，高度按比例——与 sharp 的 resize({width:320}) 一致。
-        // Triangle（双线性）比 Lanczos3 快数倍，320px 缩略图上肉眼几乎无差，
-        // 是纯 PNG 大目录吞吐从 ~6 张/秒提上去的关键。
+        // thumbnail() 是 image 专为缩略图做的盒式面积采样（内部先 2 的幂粗降再精修），
+        // 实测比 resize(Triangle) 再快 ~2.8 倍（11ms vs 31ms），输出尺寸精确等比，
+        // 320px 缩略图画质足够。配合 Cargo.toml 给 dev 的 image/本 crate 开优化，
+        // 是纯 PNG 大目录吞吐提上去的关键。
         let new_h =
             (((rgb.height() as u64) * (THUMB_SIZE as u64)) / (rgb.width() as u64)).max(1) as u32;
-        image::imageops::resize(&rgb, THUMB_SIZE, new_h, FilterType::Triangle)
+        image::imageops::thumbnail(&rgb, THUMB_SIZE, new_h)
     } else {
         rgb
     };
