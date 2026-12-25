@@ -41,3 +41,4 @@
 - **不要引入与 MUI 并存的整站 CSS 框架**（daisyUI / Bootstrap / layui 等）：双事实源导致风格割裂，本项目保持 MUI + `tokens.ts`。
 - **Tauri 窗口拖拽**：`src-tauri/tauri.conf.json` 主窗口设 `dragDropEnabled: false`，否则原生 `IDropTarget` 吞掉 WebView 内 HTML5 `dragover` / `drop`，目录拖拽排序失效（`structuralPins.test.ts` 钉死）。
 - **第三方视觉库许可**：引入新依赖时确认 MIT / Apache-2.0 等宽松许可，并在 `scripts/gen-notice.cjs` 补归属、重生成 `NOTICE`（`npm run notice:check` 校验）；动效库还需确认能被第 3 节降级规则覆盖。
+- **虚拟化大列表的按需资源（缩略图等）必须「视口优先」而不是 FIFO**：4000+ 张大目录往下滚时，若请求队列先进先出，新一屏排在几百张已滚过去的旧图后面，等轮到时用户早走了，表现为整片灰底占位。做法：新请求插队头、worker 从队头取（`VecDeque::push_front` + `pop_front`），旧任务沉队尾慢速补；并发用常驻 worker 自循环（`pump` 钉在 `MAX_CONCURRENCY`），不要每请求 `pool.spawn` 一个任务灌爆池；前端一批请求走 `Promise.all` 并行，别逐张 `await` 串行等 IPC 往返。见 `thumbnail_service.rs` 与 `useThumbnails.ts`。
