@@ -61,6 +61,8 @@ interface AppState {
   treesByRoot: Map<string, FolderNode[]>;
   imagesByDir: Map<string, ImageFile[]>; // key = rootKey(rootId, dirRelPath)
   scannedRoots: Set<string>; // 懒扫描：已扫过的根集合
+  /** 根目录已不存在（scan_start 返回 FILE_NOT_FOUND）：左栏树与中间空状态提示「目录不存在」 */
+  missingRoots: Set<string>;
   hiddenSet: Set<string>; // key = rootKey(rootId, relPath)
   tagFilter: TagFilterState;
   selectedDir: string | null; // 当前根内相对路径
@@ -124,6 +126,7 @@ interface AppState {
   setRootScanState(rootId: string, state: ScanState): void;
   setScanStats(stats: ScanStats | null): void;
   resetScan(rootId: string, scanId?: string): void;
+  setRootMissing(rootId: string, missing: boolean): void;
   mergeScanBatch(batch: ScanBatch): void;
   finishScan(rootId: string, scanId: string, state: Exclude<ScanState, 'scanning'>, stats?: ScanStats): boolean;
   cancelRootScan(rootId: string): void;
@@ -253,6 +256,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   treesByRoot: new Map(),
   imagesByDir: new Map(),
   scannedRoots: new Set(),
+  missingRoots: new Set(),
   hiddenSet: new Set(),
   tagFilter: { tags: [], mode: 'AND' },
   selectedDir: null,
@@ -380,6 +384,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
     const scannedRoots = new Set(get().scannedRoots);
     scannedRoots.delete(rootId);
+    const missingRoots = new Set(get().missingRoots);
+    missingRoots.delete(rootId);
     const hiddenSet = new Set(get().hiddenSet);
     for (const key of [...hiddenSet]) {
       if (key.startsWith(prefix)) hiddenSet.delete(key);
@@ -397,6 +403,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       treesByRoot,
       imagesByDir,
       scannedRoots,
+      missingRoots,
       hiddenSet,
       scanStatsByRoot,
       scanStateByRoot,
@@ -473,6 +480,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     scanStatsByRoot.delete(rootId);
     const scanStateByRoot = new Map(get().scanStateByRoot);
     scanStateByRoot.set(rootId, 'scanning');
+    const missingRoots = new Set(get().missingRoots);
+    missingRoots.delete(rootId);
     const activeScanIds = new Map(get().activeScanIds);
     if (scanId) activeScanIds.set(rootId, scanId);
     else activeScanIds.delete(rootId);
@@ -481,6 +490,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       scanStats: isSelected ? null : get().scanStats,
       scanStatsByRoot,
       scanStateByRoot,
+      missingRoots,
       activeScanIds,
       treesByRoot,
       imagesByDir,
@@ -489,6 +499,13 @@ export const useAppStore = create<AppState>((set, get) => ({
         ? { selectedDir: '', selectedImages: new Set(), focusedAbsPath: null, selectionAnchorAbsPath: null, tree: [] }
         : {}),
     });
+  },
+
+  setRootMissing: (rootId, missing) => {
+    const missingRoots = new Set(get().missingRoots);
+    if (missing) missingRoots.add(rootId);
+    else missingRoots.delete(rootId);
+    set({ missingRoots });
   },
 
   mergeScanBatch: (batch) => {
@@ -546,8 +563,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     activeScanIds.delete(rootId);
     const scannedRoots = new Set(get().scannedRoots);
     scannedRoots.delete(rootId);
+    const missingRoots = new Set(get().missingRoots);
+    missingRoots.delete(rootId);
     const isSelected = get().selectedRootId === rootId;
-    set({ scanStateByRoot, activeScanIds, scannedRoots, ...(isSelected ? { scanState: 'idle' } : {}) });
+    set({ scanStateByRoot, activeScanIds, scannedRoots, missingRoots, ...(isSelected ? { scanState: 'idle' } : {}) });
   },
 
   // ---- 隐藏（按根） ----

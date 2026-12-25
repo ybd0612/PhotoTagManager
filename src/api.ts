@@ -24,13 +24,24 @@ export function getApi(): PhotoTagApi {
   return tauriApi;
 }
 
+/** 带错误码的 IPC 失败：调用方需要按 code 区分业务状态（如 FILE_NOT_FOUND=目录不存在） */
+export class IpcError extends Error {
+  readonly code: string;
+
+  constructor(code: string, message: string) {
+    super(message);
+    this.name = 'IpcError';
+    this.code = code;
+  }
+}
+
 /**
- * 解包统一响应信封：ok:false 时抛出 Error（message 为错误信息）。
+ * 解包统一响应信封：ok:false 时抛出 IpcError（message 为错误信息，code 供调用方分支）。
  */
 export async function call<T>(promise: Promise<IpcResult<T>>): Promise<T> {
   const result = await promise;
   if (!result.ok) {
-    throw new Error(result.error.message || result.error.code);
+    throw new IpcError(result.error.code, result.error.message || result.error.code);
   }
   return result.data;
 }

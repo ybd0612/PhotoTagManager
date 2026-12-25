@@ -301,6 +301,7 @@ interface GridRange {
 export function ThumbnailGrid(): JSX.Element {
   const selectedRootId = useAppStore((s) => s.selectedRootId);
   const scannedRoots = useAppStore((s) => s.scannedRoots);
+  const missingRoots = useAppStore((s) => s.missingRoots);
   const selectedDir = useAppStore((s) => s.selectedDir);
   const tree = useAppStore((s) => s.tree);
   const imagesByDir = useAppStore((s) => s.imagesByDir);
@@ -329,6 +330,7 @@ export function ThumbnailGrid(): JSX.Element {
     return list;
   }, [selectedRootId, selectedDir, tree, imagesByDir]);
   const rootScanned = selectedRootId !== null && scannedRoots.has(selectedRootId);
+  const rootMissing = selectedRootId !== null && missingRoots.has(selectedRootId);
   // 三段管道：标签筛选 → 文件名搜索 → 排序
   const filtered = useMemo(
     () =>
@@ -803,8 +805,9 @@ export function ThumbnailGrid(): JSX.Element {
     const scanState =
       selectedRootId === null ? 'idle' : (useAppStore.getState().scanStateByRoot.get(selectedRootId) ?? 'idle');
     const scanningNow = scanState === 'scanning';
-    const message =
-      !rootScanned && scanningNow
+    const message = rootMissing
+      ? '目录不存在'
+      : !rootScanned && scanningNow
         ? '正在扫描目录，图片即将出现…'
         : !rootScanned
           ? '该目录尚未扫描'
@@ -819,7 +822,7 @@ export function ThumbnailGrid(): JSX.Element {
           <Typography variant="body2" color="text.secondary">
             {message}
           </Typography>
-          {!scanningNow && !rootScanned && (
+          {!scanningNow && !rootScanned && !rootMissing && (
             <Button size="small" onClick={() => void rescan()}>
               重新扫描
             </Button>

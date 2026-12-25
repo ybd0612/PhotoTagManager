@@ -49,6 +49,7 @@ export function FolderTree({ rootActions }: { rootActions: RootActions }): JSX.E
   const selectedRootId = useAppStore((s) => s.selectedRootId);
   const selectedDir = useAppStore((s) => s.selectedDir);
   const scannedRoots = useAppStore((s) => s.scannedRoots);
+  const missingRoots = useAppStore((s) => s.missingRoots);
   const scanStateByRoot = useAppStore((s) => s.scanStateByRoot);
   const selectDir = useAppStore((s) => s.selectDir);
   const hideFolderLocal = useAppStore((s) => s.hideFolderLocal);
@@ -371,6 +372,7 @@ export function FolderTree({ rootActions }: { rootActions: RootActions }): JSX.E
             key={row.key}
             row={row}
             scanned={scannedRoots.has(row.rootId)}
+            missing={missingRoots.has(row.rootId)}
             scanning={scanStateByRoot.get(row.rootId) === 'scanning'}
             dragging={dragRootId === row.rootId}
             dropHint={dropHint && dropHint.rootId === row.rootId ? dropHint.position : null}
@@ -471,6 +473,7 @@ export function FolderTree({ rootActions }: { rootActions: RootActions }): JSX.E
 interface TreeRowItemProps {
   row: TreeRow;
   scanned: boolean;
+  missing: boolean;
   scanning: boolean;
   /** 正被拖起（半透明 + 禁止原位点击） */
   dragging: boolean;
@@ -494,6 +497,7 @@ interface TreeRowItemProps {
 function TreeRowItem({
   row,
   scanned,
+  missing,
   scanning,
   dragging,
   dropHint,
@@ -510,9 +514,11 @@ function TreeRowItem({
   registerRef,
 }: TreeRowItemProps): JSX.Element {
   const ariaLabel = row.isRoot
-    ? scanned
-      ? `目录 ${row.name}，共 ${row.totalCount} 张图片`
-      : `目录 ${row.name}，未扫描`
+    ? missing
+      ? `目录 ${row.name}，目录不存在`
+      : scanned
+        ? `目录 ${row.name}，共 ${row.totalCount} 张图片`
+        : `目录 ${row.name}，未扫描`
     : `${row.name}，${row.totalCount} 张图片`;
   return (
     <Box
@@ -589,9 +595,9 @@ function TreeRowItem({
         <Typography noWrap variant="body2" sx={row.isRoot ? { fontWeight: 600 } : undefined} title={row.name}>
           {row.name}
         </Typography>
-        {row.isRoot && !scanned && !scanning && (
+        {row.isRoot && !scanning && (missing || !scanned) && (
           <Typography noWrap variant="caption" sx={{ opacity: 0.65, display: 'block' }} title={ariaLabel}>
-            尚未扫描
+            {missing ? '目录不存在' : '尚未扫描'}
           </Typography>
         )}
       </Box>

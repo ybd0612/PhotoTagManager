@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { call, getApi } from '../api';
+import { call, getApi, IpcError } from '../api';
 import { rootKey, useAppStore } from '../store/useAppStore';
 import { scanStatusLabel } from '../utils/scanStatus';
 import type { RootEntry } from '../../shared/types';
@@ -84,7 +84,9 @@ export function useScanSubscriptions(): void {
     const offError = api.onScanError((error) => {
       const store = useAppStore.getState();
       if (!store.finishScan(error.rootId, error.scanId, 'error')) return;
-      store.setSnackbar(`扫描失败：${error.message}`);
+      // 目录不存在是静态状态，由树与中间空状态直接提示，不弹底部 snackbar
+      if (error.code === 'FILE_NOT_FOUND') store.setRootMissing(error.rootId, true);
+      else store.setSnackbar(`扫描失败：${error.message}`);
     });
 
     return () => {
@@ -107,8 +109,15 @@ export async function startScan(root: RootEntry, fromAuto = false): Promise<void
   try {
     await call(getApi().scanStart(root.id, root.path, scanId));
   } catch (error) {
-    useAppStore.getState().cancelRootScan(root.id);
-    useAppStore.getState().setSnackbar(`启动扫描失败：${error instanceof Error ? error.message : String(error)}`);
+    const store = useAppStore.getState();
+    store.cancelRootScan(root.id);
+    // 目录不存在不是瞬时故障：记到 missingRoots，由左栏树和中间空状态提示「目录不存在」，
+    // 不弹底部 snackbar，也不在空状态里放「重新扫描」按钮（目录回来了走树行右键重新扫描即可）
+    if (error instanceof IpcError && error.code === 'FILE_NOT_FOUND') {
+      store.setRootMissing(root.id, true);
+    } else {
+      store.setSnackbar(`启动扫描失败：${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 }
 

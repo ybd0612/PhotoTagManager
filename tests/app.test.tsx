@@ -150,6 +150,7 @@ beforeEach(() => {
     treesByRoot: new Map(),
     imagesByDir: new Map(),
     scannedRoots: new Set(),
+    missingRoots: new Set(),
     hiddenSet: new Set(),
     tagFilter: { tags: [], mode: 'AND' },
     selectedDir: null,
