@@ -19,6 +19,7 @@
 
 - 扫描、缩略图与批量标签写入经 `spawn_blocking` / 独立线程池执行，避免阻塞主线程与内存尖峰。
 - 所有来自前端的路径统一经 `is_inside_root` 守卫，越界逐条拒绝并给出原因。
+- 修复真机 `Ctrl/Shift` 单击多选失效：将网格 `Cell` 提到模块顶层并走 `itemData`，避免 `onMouseDown` 更新游标时重建 cell DOM 吞掉 `click`；同时在 `mousedown` 捕获修饰键，兼容「先松修饰键再松鼠标」。
 
 ## 0.1.5
 

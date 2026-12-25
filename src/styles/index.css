@@ -268,6 +268,52 @@ body {
 }
 
 /*
+ * 视觉特效（2026-12-25）：把已引入的 animate.css / SpinKit / pattern.css / RemixIcon
+ * 铺到日常高频交互上（卡片 hover、切图淡入、工具栏与目录树悬停），让「全特效」档
+ * 肉眼可见；下面两条降级规则会把这里的动画与过渡一并关停，低性能设备不受影响。
+ */
+/* animate.css 默认 1s 偏拖沓，统一收到 0.36s，进场干脆利落 */
+.animate__animated {
+  --animate-duration: 0.36s;
+}
+
+/* 顶栏按钮 hover 轻抬 + 弹出阴影 */
+.ptm-titlebar .MuiButton-root {
+  transition:
+    transform var(--ptm-t-base) var(--ptm-ease),
+    box-shadow var(--ptm-t-base) var(--ptm-ease),
+    background-color var(--ptm-t-base) var(--ptm-ease);
+}
+.ptm-titlebar .MuiButton-root:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--ptm-shadow-pop);
+}
+
+/* 目录树行 hover：左侧主色指示条滑入 + 底色过渡 */
+.ptm-tree-row {
+  transition: background-color var(--ptm-t-fast) var(--ptm-ease);
+}
+.ptm-tree-row::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 4px;
+  bottom: 4px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--ptm-accent);
+  opacity: 0;
+  transform: scaleY(0.4);
+  transition:
+    opacity var(--ptm-t-fast) var(--ptm-ease),
+    transform var(--ptm-t-fast) var(--ptm-ease);
+}
+.ptm-tree-row:hover::before {
+  opacity: 1;
+  transform: scaleY(1);
+}
+
+/*
  * 减弱动效：系统 prefers-reduced-motion 或用户在设置里开「减少动画效果」(html[data-reduce-motion=true])
  * 任一命中即全站退回瞬时——tile 的 hover 抬升与图片微放大、左栏折叠、把手淡入、浮现条淡出，
  * 以及 animate.css 进场、SpinKit 呼吸点一起停掉。用 .001ms 而不是 transition:none，

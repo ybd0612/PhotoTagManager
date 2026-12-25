@@ -34,6 +34,24 @@ describe('WebView2 目录拖拽排序不被原生文件拖放拦截', () => {
   });
 });
 
+/**
+ * 真机实测 2026-12-25：Cell 若内联在 ThumbnailGrid 函数体内，每次 store 更新都是新函数引用，
+ * react-window 据此卸载重建 cell DOM；卡片 onMouseDown 写游标进 store，于是 mousedown→mouseup
+ * 之间卡片节点被换掉，click 被派发到共同祖先，Ctrl/Shift 多选甚至普通单击全部失效。
+ * jsdom 的 fireEvent.click 直接派发、绕过了这条链，单测查不出来，只能靠结构钉死。
+ */
+describe('网格 Cell 顶层稳定，mousedown 更新游标不重建 DOM', () => {
+  it('GridCell 必须是模块顶层组件且走 itemData，不许内联回组件体内', () => {
+    const grid = codeOf(join('src', 'components', 'ThumbnailGrid.tsx'));
+    expect(grid, 'GridCell 应为模块顶层函数组件').toMatch(/function GridCell\(/);
+    expect(grid, 'FixedSizeGrid 必须走 itemData 传参').toContain('itemData={cellData}');
+    expect(grid, 'children 必须传稳定的 GridCell 引用').toMatch(/>\s*\{GridCell\}\s*<\/FixedSizeGrid>/);
+    expect(grid, '内联 const Cell = (...) 会让每次 store 更新重建 cell DOM，真机多选失效').not.toMatch(
+      /const Cell\s*=/
+    );
+  });
+});
+
 describe('数据目录与缓存分离（Tauri identifier + Electron 旧目录补齐）', () => {
   it('identifier 是 com.ybd0612.phototagmanager，配置走 Roaming、缩略图缓存走 LocalAppData', () => {
     expect(tauriConf().identifier).toBe('com.ybd0612.phototagmanager');

@@ -280,7 +280,7 @@ describe('网格键盘兜底（焦点不在网格里）', () => {
  * 与键盘 Shift+方向同口径；普通单击只开预览不改选中。
  */
 describe('网格鼠标修饰键多选', () => {
-  // Cell 是内联在组件体里的函数，每次 store 更新都会重建 cell DOM，故每次点击前现取节点
+  // 每次点击前现取节点，避免任何重渲染导致旧引用失效
   const cardAt = (index: number): HTMLElement => {
     const card = document.querySelectorAll('[aria-label^="打开图片预览："]')[index];
     expect(card, `第 ${index} 张卡片不存在`).toBeTruthy();
@@ -318,5 +318,23 @@ describe('网格鼠标修饰键多选', () => {
     fireEvent.click(cardAt(2));
     expect(state().preview?.image.id).toBe('id-c.jpg');
     expect([...state().selectedImages], '普通单击不该清掉或改动已选').toEqual(['id-a.jpg']);
+  });
+
+  it('先按 Ctrl 再点、但先松 Ctrl 后松鼠标仍算多选（mousedown 捕获修饰键兜底）', () => {
+    render(<ThumbnailGrid />);
+    // click 事件读的是 mouseup 时刻的修饰键；Windows 上先松 Ctrl 就丢键，故用 mousedown 兜底
+    fireEvent.mouseDown(cardAt(1), { ctrlKey: true });
+    fireEvent.click(cardAt(1));
+    expect([...state().selectedImages]).toEqual(['id-b.jpg']);
+    expect(state().preview, 'Ctrl 多选不该打开预览').toBeNull();
+  });
+
+  it('先按 Shift 再点、但先松 Shift 后松鼠标仍算区间多选', () => {
+    render(<ThumbnailGrid />);
+    fireEvent.click(cardAt(1), { ctrlKey: true }); // 锚点落在 b
+    fireEvent.mouseDown(cardAt(3), { shiftKey: true });
+    fireEvent.click(cardAt(3));
+    expect([...state().selectedImages].sort()).toEqual(['id-b.jpg', 'id-c.jpg', 'id-d.jpg']);
+    expect(state().preview, 'Shift 多选不该打开预览').toBeNull();
   });
 });

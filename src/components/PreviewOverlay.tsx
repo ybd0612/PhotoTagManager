@@ -373,7 +373,7 @@ export function PreviewOverlay(): JSX.Element | null {
             alt={image.name}
             onError={() => setImageError(true)}
             draggable={false}
-            className="max-h-full max-w-full object-contain"
+            className="animate__animated animate__fadeIn max-h-full max-w-full object-contain"
             style={{
               transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom})`,
               transition: 'transform 0.06s linear',

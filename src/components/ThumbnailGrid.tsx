@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type MutableRefObject } from 'react';
 import { Box, Button, Card, Chip, Menu, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
-import { FixedSizeGrid } from 'react-window';
+import { FixedSizeGrid, type GridChildComponentProps } from 'react-window';
 import { rootKey, useAppStore } from '../store/useAppStore';
 import { useThumbnails } from '../hooks/useThumbnails';
 import { rescan } from '../hooks/useScan';
@@ -12,7 +12,7 @@ import { collectDirAndDescendants } from '../utils/folders';
 import { isEditableTarget } from '../utils/keyboard';
 import { matchName, ROW_RATIO, sortImages, THUMB_SIZES } from '../utils/viewFilters';
 import { overlay, tokens } from '../theme/tokens';
-import type { ImageFile } from '../../shared/types';
+import type { ImageFile, ThumbnailResult } from '../../shared/types';
 
 /**
  * 缩略图网格（R09）：react-window 虚拟滚动，只渲染可视区；D4 性能策略④。
@@ -48,6 +48,233 @@ type GridKeyEvent = Pick<KeyboardEvent, 'key' | 'shiftKey' | 'ctrlKey' | 'altKey
 const PLACEHOLDER = `data:image/svg+xml;utf8,${encodeURIComponent(
   `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="140"><rect width="100%" height="100%" fill="#f1f3f6"/></svg>`
 )}`;
+
+/**
+ * Cell 必须是模块顶层的稳定组件，绝不能内联在 ThumbnailGrid 函数体内。
+ * 原因（真机实测 2026-12-25）：内联 cell 每次 store 更新都是新函数引用，react-window
+ * 会据此卸载重建 cell DOM；而卡片 onMouseDown 会把游标写进 store，于是「按下 → 松开」
+ * 之间卡片节点被换掉，浏览器按 DOM 规范把 click 派发到共同祖先，卡片的 onClick 收不到，
+ * 表现为 Ctrl/Shift 多选甚至普通单击全部失效（jsdom 的 fireEvent.click 直接派发，绕过了
+ * mousedown→重建这条链，所以单测一直全过）。把 Cell 提到顶层 + 走 itemData 传参后，
+ * DOM 节点恒定，只更新 props，click 稳定送达。
+ */
+interface GridCellData {
+  cols: number;
+  filtered: ImageFile[];
+  thumbnails: Map<string, ThumbnailResult>;
+  tagCache: Map<string, string[]>;
+  selectedImages: Set<string>;
+  focusedAbsPath: string | null;
+  imageErrors: Set<string>;
+  retryNonce: Map<string, number>;
+  /** 捕获 mousedown 那一刻的修饰键：Windows 上「先松 Ctrl 再松鼠标」时 click.ctrlKey 已为 false */
+  modsRef: MutableRefObject<{ ctrl: boolean; shift: boolean }>;
+  onFocusCell: (absPath: string) => void;
+  onCellClick: (image: ImageFile, index: number, ctrl: boolean, shift: boolean) => void;
+  onContextMenu: (event: MouseEvent, image: ImageFile) => void;
+  onMarkError: (absPath: string) => void;
+  onRetry: (absPath: string) => void;
+}
+
+function GridCell({ columnIndex, rowIndex, style, data }: GridChildComponentProps<GridCellData>): JSX.Element | null {
+  const {
+    cols,
+    filtered,
+    thumbnails,
+    tagCache,
+    selectedImages,
+    focusedAbsPath,
+    imageErrors,
+    retryNonce,
+    modsRef,
+    onFocusCell,
+    onCellClick,
+    onContextMenu,
+    onMarkError,
+    onRetry,
+  } = data;
+  const index = rowIndex * cols + columnIndex;
+  const image = filtered[index];
+  if (!image) return null;
+  const thumb = thumbnails.get(image.absPath);
+  const directPreview = image.ext === '.gif' || image.ext === '.webp';
+  const tags = tagCache.get(image.absPath) ?? image.tags ?? [];
+  const selected = selectedImages.has(image.id);
+  const focused = image.absPath === focusedAbsPath;
+  const imageError = imageErrors.has(image.absPath);
+  const nonce = retryNonce.get(image.absPath) ?? 0;
+  const imageSrc = directPreview ? toFileUrl(image.absPath) : (thumb?.dataUrl ?? PLACEHOLDER);
+
+  return (
+    // 子项不再是 tab stop：键盘入口只有一个（外层容器），见文件头注释
+    <div style={{ ...style, padding: GAP / 2 }} role="gridcell" id={cellDomId(index)} aria-selected={selected}>
+      <Card
+        className="relative h-full w-full cursor-pointer select-none overflow-hidden"
+        role="button"
+        aria-label={`打开图片预览：${image.name}`}
+        onClick={(e) => {
+          // 修饰键取 click 与 mousedown 的并集：既能读按下时的键，也兼容「先松键再松鼠标」
+          const ctrl = e.ctrlKey || e.metaKey || modsRef.current.ctrl;
+          const shift = e.shiftKey || modsRef.current.shift;
+          modsRef.current = { ctrl: false, shift: false };
+          onCellClick(image, index, ctrl, shift);
+        }}
+        // 先于容器 focus 落游标：否则容器 onFocus 会先把游标拽到第一张，再被 click 覆盖，肉眼闪一下
+        onMouseDown={(e) => {
+          modsRef.current = { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey };
+          onFocusCell(image.absPath);
+        }}
+        onContextMenu={(e) => onContextMenu(e, image)}
+        sx={{
+          // 静止态不带阴影：一屏几十个 tile 同时画阴影是纯绘制开销，而 tile 本身就是照片，
+          // 边界由画面与画布的色调差给出，不需要阴影来划。阴影只在 hover 出现（那一次才付）
+          transition: 'transform var(--ptm-t-base) var(--ptm-ease), box-shadow var(--ptm-t-base) var(--ptm-ease)',
+          '& img': { transition: 'transform 320ms var(--ptm-ease)' },
+          // hover 光泽扫过：一道斜向高光从左扫到右，平时停在画面外不付绘制
+          '&::before': {
+            content: '""',
+            position: 'absolute',
+            inset: 0,
+            zIndex: 2,
+            pointerEvents: 'none',
+            background: 'linear-gradient(115deg, transparent 30%, rgba(255,255,255,0.38) 48%, transparent 66%)',
+            transform: 'translateX(-120%)',
+            transition: 'transform 520ms var(--ptm-ease)',
+          },
+          '&:hover::before': { transform: 'translateX(120%)' },
+          '&:hover': { transform: 'translateY(-3px) scale(1.015)', boxShadow: 'var(--ptm-shadow-pop)' },
+          '&:hover img': { transform: 'scale(1.06)' },
+          // 选中：内描边用伪元素画，好让「游标」的外环（outline）与它叠加而不互相覆盖；
+          // hover 的 box-shadow 也压不到它。再压一层主色半透明底，一眼看得出这张被选了
+          ...(selected
+            ? {
+                bgcolor: 'primary.soft',
+                '&::after': {
+                  content: '""',
+                  position: 'absolute',
+                  inset: 0,
+                  border: '2px solid',
+                  borderColor: 'primary.main',
+                  borderRadius: 'inherit',
+                  pointerEvents: 'none',
+                },
+              }
+            : {}),
+          // 游标：外环 + 深一档主色，与「选中」的内描边分成两档，同屏共存也读得清
+          ...(focused ? { outline: '2px solid', outlineColor: 'primary.dark', outlineOffset: '2px' } : {}),
+        }}
+      >
+        {imageError ? (
+          <Stack alignItems="center" justifyContent="center" spacing={1} className="h-full w-full bg-surface-2">
+            <Typography variant="caption" color="error" role="status">
+              图片加载失败
+            </Typography>
+            <Button
+              size="small"
+              onClick={(event) => {
+                event.stopPropagation();
+                onRetry(image.absPath);
+              }}
+            >
+              重试
+            </Button>
+          </Stack>
+        ) : (
+          <img
+            key={`${image.absPath}-${nonce}`}
+            src={imageSrc}
+            alt={`图片：${image.name}`}
+            aria-label={`图片：${image.name}`}
+            onError={() => onMarkError(image.absPath)}
+            loading="lazy"
+            className="h-full w-full object-cover"
+            draggable={false}
+          />
+        )}
+        {/* 缩略图仍在生成时叠一个 SpinKit 呼吸点；就绪后随 img 一起被真实画面盖住 */}
+        {!imageError && !directPreview && !thumb && (
+          <Box
+            className="sk-pulse pointer-events-none absolute left-1/2 top-1/2"
+            aria-hidden="true"
+            sx={{
+              '--sk-size': '18px',
+              '--sk-color': 'var(--ptm-accent)',
+              transform: 'translate(-50%, -50%)',
+            }}
+          />
+        )}
+        {/* 选中标记 */}
+        {selected && (
+          <CheckCircleIcon
+            sx={{
+              position: 'absolute',
+              top: 6,
+              right: 6,
+              fontSize: 22,
+              color: 'primary.main',
+              bgcolor: 'background.paper',
+              borderRadius: '50%',
+            }}
+          />
+        )}
+        {/* 标签角标：常驻左上，平时就能看出这张图归在哪一组标签下 */}
+        {tags.length > 0 && (
+          <Box className="pointer-events-none absolute left-2 top-2 flex max-w-[78%] flex-wrap justify-start gap-1">
+            {tags.slice(0, 2).map((tag) => (
+              <Chip
+                key={tag}
+                label={tag}
+                size="small"
+                sx={{
+                  height: 20,
+                  px: 0.5,
+                  fontSize: 11,
+                  fontWeight: 500,
+                  bgcolor: overlay.chipOnImage,
+                  color: 'text.primary',
+                }}
+              />
+            ))}
+            {tags.length > 2 && (
+              <Chip
+                label={`+${tags.length - 2}`}
+                size="small"
+                sx={{
+                  height: 20,
+                  px: 0.5,
+                  fontSize: 11,
+                  fontWeight: 500,
+                  bgcolor: overlay.chipOnImage,
+                  color: 'text.secondary',
+                }}
+              />
+            )}
+          </Box>
+        )}
+        {/* 文件名：**常驻**（2026-10-20 用户要求「外层预览的时候就有这个文件名」）。
+            原实现是悬停/聚焦才浮现，那是"不打扰看图"的取舍，但这张照片管理器里
+            文件名本身就是主要信息（尤其相机导出的 DSCxxxx.JPG 全是序号，不显示就没法分辨），
+            所以改成常驻。渐变遮罩保留 —— 白字压在任何画面上都要靠它保证读得出。 */}
+        <Box
+          className="absolute bottom-0 left-0 right-0 flex items-end px-2 py-1"
+          sx={{
+            pointerEvents: 'none',
+            background: `linear-gradient(transparent, ${tokens.overlay.captionScrim})`,
+          }}
+        >
+          <Typography
+            noWrap
+            variant="caption"
+            sx={{ minWidth: 0, color: 'white', textShadow: overlay.textOnImage }}
+            title={image.name}
+          >
+            {image.name}
+          </Typography>
+        </Box>
+      </Card>
+    </div>
+  );
+}
 
 /** 多标签筛选：AND（默认，更精确）/ OR */
 function applyTagFilter(
@@ -125,6 +352,8 @@ export function ThumbnailGrid(): JSX.Element {
   const { askRename, dialog: renameDialog } = useRenameImage();
   const [imageErrors, setImageErrors] = useState<Set<string>>(new Set());
   const [retryNonce, setRetryNonce] = useState<Map<string, number>>(new Map());
+  // 捕获 mousedown 那一刻的修饰键，供 GridCell 的 click 兜底（应对先松 Ctrl 再松鼠标）
+  const modsRef = useRef<{ ctrl: boolean; shift: boolean }>({ ctrl: false, shift: false });
 
   const markImageError = (path: string): void => {
     setImageErrors((previous) => new Set(previous).add(path));
@@ -600,175 +829,21 @@ export function ThumbnailGrid(): JSX.Element {
     );
   }
 
-  const Cell = ({
-    columnIndex,
-    rowIndex,
-    style,
-  }: {
-    columnIndex: number;
-    rowIndex: number;
-    style: CSSProperties;
-  }): JSX.Element | null => {
-    const index = rowIndex * cols + columnIndex;
-    const image = filtered[index];
-    if (!image) return null;
-    const thumb = thumbnails.get(image.absPath);
-    const directPreview = image.ext === '.gif' || image.ext === '.webp';
-    const tags = tagCache.get(image.absPath) ?? image.tags ?? [];
-    const selected = selectedImages.has(image.id);
-    const focused = image.absPath === focusedAbsPath;
-    const imageError = imageErrors.has(image.absPath);
-    const nonce = retryNonce.get(image.absPath) ?? 0;
-    const imageSrc = directPreview ? toFileUrl(image.absPath) : (thumb?.dataUrl ?? PLACEHOLDER);
-
-    return (
-      // 子项不再是 tab stop：键盘入口只有一个（外层容器），见文件头注释
-      <div style={{ ...style, padding: GAP / 2 }} role="gridcell" id={cellDomId(index)} aria-selected={selected}>
-        <Card
-          className="relative h-full w-full cursor-pointer select-none overflow-hidden"
-          role="button"
-          aria-label={`打开图片预览：${image.name}`}
-          onClick={(e) => handleCellClick(image, index, e.ctrlKey || e.metaKey, e.shiftKey)}
-          // 先于容器 focus 落游标：否则容器 onFocus 会先把游标拽到第一张，再被 click 覆盖，肉眼闪一下
-          onMouseDown={() => useAppStore.getState().setFocusedAbsPath(image.absPath)}
-          onContextMenu={(e) => handleContextMenu(e, image)}
-          sx={{
-            // 静止态不带阴影：一屏几十个 tile 同时画阴影是纯绘制开销，而 tile 本身就是照片，
-            // 边界由画面与画布的色调差给出，不需要阴影来划。阴影只在 hover 出现（那一次才付）
-            transition: 'transform var(--ptm-t-base) var(--ptm-ease), box-shadow var(--ptm-t-base) var(--ptm-ease)',
-            '& img': { transition: 'transform var(--ptm-t-base) var(--ptm-ease)' },
-            '&:hover': { transform: 'translateY(-1px)', boxShadow: 'var(--ptm-shadow-pop)' },
-            '&:hover img': { transform: 'scale(1.02)' },
-            // 选中：内描边用伪元素画，好让「游标」的外环（outline）与它叠加而不互相覆盖；
-            // hover 的 box-shadow 也压不到它。再压一层主色半透明底，一眼看得出这张被选了
-            ...(selected
-              ? {
-                  bgcolor: 'primary.soft',
-                  '&::after': {
-                    content: '""',
-                    position: 'absolute',
-                    inset: 0,
-                    border: '2px solid',
-                    borderColor: 'primary.main',
-                    borderRadius: 'inherit',
-                    pointerEvents: 'none',
-                  },
-                }
-              : {}),
-            // 游标：外环 + 深一档主色，与「选中」的内描边分成两档，同屏共存也读得清
-            ...(focused ? { outline: '2px solid', outlineColor: 'primary.dark', outlineOffset: '2px' } : {}),
-          }}
-        >
-          {imageError ? (
-            <Stack alignItems="center" justifyContent="center" spacing={1} className="h-full w-full bg-surface-2">
-              <Typography variant="caption" color="error" role="status">
-                图片加载失败
-              </Typography>
-              <Button
-                size="small"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  retryImage(image.absPath);
-                }}
-              >
-                重试
-              </Button>
-            </Stack>
-          ) : (
-            <img
-              key={`${image.absPath}-${nonce}`}
-              src={imageSrc}
-              alt={`图片：${image.name}`}
-              aria-label={`图片：${image.name}`}
-              onError={() => markImageError(image.absPath)}
-              loading="lazy"
-              className="h-full w-full object-cover"
-              draggable={false}
-            />
-          )}
-          {/* 缩略图仍在生成时叠一个 SpinKit 呼吸点；就绪后随 img 一起被真实画面盖住 */}
-          {!imageError && !directPreview && !thumb && (
-            <Box
-              className="sk-pulse pointer-events-none absolute left-1/2 top-1/2"
-              aria-hidden="true"
-              sx={{
-                '--sk-size': '18px',
-                '--sk-color': 'var(--ptm-accent)',
-                transform: 'translate(-50%, -50%)',
-              }}
-            />
-          )}
-          {/* 选中标记 */}
-          {selected && (
-            <CheckCircleIcon
-              sx={{
-                position: 'absolute',
-                top: 6,
-                right: 6,
-                fontSize: 22,
-                color: 'primary.main',
-                bgcolor: 'background.paper',
-                borderRadius: '50%',
-              }}
-            />
-          )}
-          {/* 标签角标：常驻左上，平时就能看出这张图归在哪一组标签下 */}
-          {tags.length > 0 && (
-            <Box className="pointer-events-none absolute left-2 top-2 flex max-w-[78%] flex-wrap justify-start gap-1">
-              {tags.slice(0, 2).map((tag) => (
-                <Chip
-                  key={tag}
-                  label={tag}
-                  size="small"
-                  sx={{
-                    height: 20,
-                    px: 0.5,
-                    fontSize: 11,
-                    fontWeight: 500,
-                    bgcolor: overlay.chipOnImage,
-                    color: 'text.primary',
-                  }}
-                />
-              ))}
-              {tags.length > 2 && (
-                <Chip
-                  label={`+${tags.length - 2}`}
-                  size="small"
-                  sx={{
-                    height: 20,
-                    px: 0.5,
-                    fontSize: 11,
-                    fontWeight: 500,
-                    bgcolor: overlay.chipOnImage,
-                    color: 'text.secondary',
-                  }}
-                />
-              )}
-            </Box>
-          )}
-          {/* 文件名：**常驻**（2026-10-20 用户要求「外层预览的时候就有这个文件名」）。
-              原实现是悬停/聚焦才浮现，那是"不打扰看图"的取舍，但这张照片管理器里
-              文件名本身就是主要信息（尤其相机导出的 DSCxxxx.JPG 全是序号，不显示就没法分辨），
-              所以改成常驻。渐变遮罩保留 —— 白字压在任何画面上都要靠它保证读得出。 */}
-          <Box
-            className="absolute bottom-0 left-0 right-0 flex items-end px-2 py-1"
-            sx={{
-              pointerEvents: 'none',
-              background: `linear-gradient(transparent, ${tokens.overlay.captionScrim})`,
-            }}
-          >
-            <Typography
-              noWrap
-              variant="caption"
-              sx={{ minWidth: 0, color: 'white', textShadow: overlay.textOnImage }}
-              title={image.name}
-            >
-              {image.name}
-            </Typography>
-          </Box>
-        </Card>
-      </div>
-    );
+  const cellData: GridCellData = {
+    cols,
+    filtered,
+    thumbnails,
+    tagCache,
+    selectedImages,
+    focusedAbsPath,
+    imageErrors,
+    retryNonce,
+    modsRef,
+    onFocusCell: (absPath) => useAppStore.getState().setFocusedAbsPath(absPath),
+    onCellClick: handleCellClick,
+    onContextMenu: handleContextMenu,
+    onMarkError: markImageError,
+    onRetry: retryImage,
   };
 
   return (
@@ -801,6 +876,7 @@ export function ThumbnailGrid(): JSX.Element {
           rowHeight={rowHeightPx}
           width={size.width}
           overscanRowCount={2}
+          itemData={cellData}
           onItemsRendered={({
             visibleRowStartIndex,
             visibleRowStopIndex,
@@ -815,7 +891,7 @@ export function ThumbnailGrid(): JSX.Element {
             });
           }}
         >
-          {Cell}
+          {GridCell}
         </FixedSizeGrid>
       </div>
       <Menu
@@ -899,7 +975,7 @@ function BatchTagBar({ selectedIds }: BatchTagBarProps): JSX.Element {
 
   return (
     <Paper
-      className="flex shrink-0 items-center gap-2 border-b border-hairline bg-chrome px-3 py-2"
+      className="animate__animated animate__slideInDown flex shrink-0 items-center gap-2 border-b border-hairline bg-chrome px-3 py-2"
       // 多选条通栏压在网格上沿，属板块接缝：四角写死直角
       sx={{ bgcolor: 'var(--ptm-chrome-bg)', borderRadius: 0 }}
       data-testid="batch-tag-bar"
