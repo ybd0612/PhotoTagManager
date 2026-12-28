@@ -195,6 +195,8 @@ export function PreviewOverlay(): JSX.Element | null {
      */
     const dialogOverPreviewOpen = (): boolean => document.querySelector('.MuiDialog-root') !== null;
     const onKey = (e: KeyboardEvent): void => {
+      // AI 生成期间遮罩接管，键盘也不穿透（否则翻页会让结果落空、Esc 会中途关掉）
+      if (aiBusy) return;
       // 标签输入框里按 ←/→ 是移光标，不许被抢去翻页（这是修复：之前会把光标吞掉）
       const editable = isEditableTarget(e.target);
       const nestedDialog = dialogOverPreviewOpen();
@@ -229,7 +231,7 @@ export function PreviewOverlay(): JSX.Element | null {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [preview, handleClose, previewStep, askRename]);
+  }, [preview, handleClose, previewStep, askRename, aiBusy]);
 
   if (!preview) return null;
 
@@ -577,6 +579,25 @@ export function PreviewOverlay(): JSX.Element | null {
           </Button>
         </DialogActions>
       </Dialog>
+      {/* AI 生成标签期间的遮罩层：盖住预览，阻止误操作；sk-pulse 随 reducedMotion 一键降级 */}
+      {aiBusy && (
+        <Box
+          data-testid="ai-tag-loading"
+          role="status"
+          aria-live="polite"
+          className="absolute inset-0 flex flex-col items-center justify-center gap-3"
+          sx={{ bgcolor: overlay.scrim, zIndex: 10 }}
+        >
+          <div
+            className="sk-pulse"
+            aria-hidden="true"
+            style={{ width: 28, height: 28, '--sk-color': overlay.textStrong } as React.CSSProperties}
+          />
+          <Typography variant="body2" sx={{ color: overlay.textStrong }}>
+            AI 正在识别标签…
+          </Typography>
+        </Box>
+      )}
     </Box>
   );
 }

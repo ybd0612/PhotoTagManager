@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type MutableRefObject } from 'react';
 import { Box, Button, Card, Chip, Menu, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
 import { FixedSizeGrid, type GridChildComponentProps } from 'react-window';
 import { rootKey, useAppStore } from '../store/useAppStore';
 import { useThumbnails } from '../hooks/useThumbnails';
@@ -354,6 +355,8 @@ export function ThumbnailGrid(): JSX.Element {
   const { askRename, dialog: renameDialog } = useRenameImage();
   const [imageErrors, setImageErrors] = useState<Set<string>>(new Set());
   const [retryNonce, setRetryNonce] = useState<Map<string, number>>(new Map());
+  /** 多选右键「AI 一键生成标签」的进度：null = 空闲，否则显示遮罩并阻止重复触发 */
+  const [aiBatch, setAiBatch] = useState<{ done: number; total: number } | null>(null);
   // 捕获 mousedown 那一刻的修饰键，供 GridCell 的 click 兜底（应对先松 Ctrl 再松鼠标）
   const modsRef = useRef<{ ctrl: boolean; shift: boolean }>({ ctrl: false, shift: false });
 
@@ -786,6 +789,56 @@ export function ThumbnailGrid(): JSX.Element {
     }
   };
 
+  /**
+   * 多选右键「AI 一键生成标签」：对 paths 逐张调视觉模型，建议标签直接按差量写 XMP，不弹确认框。
+   * 限并发 3 避免一次打满视觉服务；单张失败不中断其余，最后汇总一次批量写 + 回填缓存。
+   */
+  const handleAiBatchTag = async (): Promise<void> => {
+    const paths = contextMenu?.paths ?? [];
+    setContextMenu(null);
+    if (aiBatch !== null || paths.length === 0) return;
+    const state = useAppStore.getState();
+    setAiBatch({ done: 0, total: paths.length });
+    const addReqs: { absPath: string; add: string[] }[] = [];
+    let recognizeFailed = 0;
+    try {
+      const queue = [...paths];
+      const worker = async (): Promise<void> => {
+        while (queue.length > 0) {
+          const absPath = queue.shift();
+          if (!absPath) return;
+          try {
+            const suggested = await call(getApi().aiTagImage(absPath));
+            const current = useAppStore.getState().tagCache.get(absPath) ?? [];
+            const toAdd = suggested.filter((t) => !current.includes(t));
+            if (toAdd.length > 0) addReqs.push({ absPath, add: toAdd });
+          } catch {
+            recognizeFailed += 1;
+          }
+          setAiBatch((prev) => (prev ? { ...prev, done: prev.done + 1 } : null));
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(3, paths.length) }, () => worker()));
+      if (addReqs.length > 0) {
+        const res = await call(getApi().writeBatchTags(addReqs));
+        const results = await call(getApi().readBulkTags(addReqs.map((r) => r.absPath)));
+        useAppStore.getState().setTagsForImages(results);
+        state.setSnackbar(
+          `AI 已为 ${res.okCount} 张写入标签${res.failCount > 0 ? `，${res.failCount} 张写入失败` : ''}` +
+            (recognizeFailed > 0 ? `，${recognizeFailed} 张识别失败` : '')
+        );
+      } else if (recognizeFailed > 0) {
+        state.setSnackbar(`AI 识别失败 ${recognizeFailed} 张，其余无新增标签`);
+      } else {
+        state.setSnackbar('AI 未生成新标签（建议标签均已存在）');
+      }
+    } catch (err) {
+      state.setSnackbar(`AI 一键生成标签失败：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setAiBatch(null);
+    }
+  };
+
   /** Ctrl+C：复制文件到剪贴板（资源管理器可直接粘贴），与预览里那条是同一个 IPC 通道 */
   const copyImageFile = async (absPath: string): Promise<void> => {
     const state = useAppStore.getState();
@@ -850,7 +903,7 @@ export function ThumbnailGrid(): JSX.Element {
   };
 
   return (
-    <div className="flex h-full w-full flex-col">
+    <div className="relative flex h-full w-full flex-col">
       {/* 多选操作条：批量添加标签 / 清除选择 */}
       {selectedImages.size > 0 && <BatchTagBar selectedIds={selectedImages} />}
       {/* overflow-hidden：观察器回调比布局晚一帧，容器缩小的那一帧里网格仍是旧高度，不裁剪就会画到状态栏上 */}
@@ -906,6 +959,15 @@ export function ThumbnailGrid(): JSX.Element {
         <MenuItem autoFocus onClick={() => void handleRevealInExplorer()}>
           在资源管理器中打开
         </MenuItem>
+        <MenuItem data-testid="menu-ai-tag" disabled={aiBatch !== null} onClick={() => void handleAiBatchTag()}>
+          <Stack direction="row" spacing={0.75} alignItems="center">
+            <AutoAwesomeIcon fontSize="small" />
+            <span>
+              AI 一键生成标签
+              {contextMenu && contextMenu.paths.length > 1 ? `（${contextMenu.paths.length} 张）` : ''}
+            </span>
+          </Stack>
+        </MenuItem>
         <MenuItem
           data-testid="menu-rename"
           onClick={() => {
@@ -929,6 +991,25 @@ export function ThumbnailGrid(): JSX.Element {
       </Menu>
       {trashDialog}
       {renameDialog}
+      {/* AI 一键生成标签期间的遮罩：盖住网格，阻止重复触发；sk-pulse 随 reducedMotion 降级 */}
+      {aiBatch && (
+        <Box
+          data-testid="grid-ai-tag-loading"
+          role="status"
+          aria-live="polite"
+          className="absolute inset-0 flex flex-col items-center justify-center gap-3"
+          sx={{ bgcolor: overlay.scrim, zIndex: 10 }}
+        >
+          <div
+            className="sk-pulse"
+            aria-hidden="true"
+            style={{ width: 28, height: 28, '--sk-color': 'rgba(255,255,255,0.9)' } as React.CSSProperties}
+          />
+          <Typography variant="body2" sx={{ color: 'white' }}>
+            AI 正在生成标签（{aiBatch.done}/{aiBatch.total}）…
+          </Typography>
+        </Box>
+      )}
     </div>
   );
 }

@@ -114,4 +114,24 @@ describe('图片详情 · AI 打标签确认流程', () => {
     expect(screen.queryByTestId('ai-tag-suggestions')).toBeNull();
     expect(api.writeImageTags).not.toHaveBeenCalled();
   });
+
+  it('生成期间显示遮罩层 loading，并拦截键盘翻页；请求结束后遮罩消失', async () => {
+    let release!: (v: { ok: true; data: string[] }) => void;
+    api.aiTagImage.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        })
+    );
+    render(<PreviewOverlay />);
+    fireEvent.click(screen.getByTestId('preview-ai-tag'));
+    expect(screen.getByTestId('ai-tag-loading').textContent).toContain('AI 正在识别标签');
+    // 遮罩期间键盘不穿透：←/→ 不翻页
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(screen.getByTestId('preview-ai-tag').textContent).toContain('识别中');
+
+    release(ok(['工作记录', '空压机', '已有标签']));
+    await screen.findByTestId('ai-tag-suggestions');
+    expect(screen.queryByTestId('ai-tag-loading')).toBeNull();
+  });
 });
