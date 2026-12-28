@@ -39,12 +39,14 @@ export function useRootActions(): { actions: RootActions; dialogs: JSX.Element }
     }
   }, [setSnackbar]);
 
-  /** 切换根：未扫过的根自动触发扫描；正在后台扫描的根不重启 */
+  /** 切换根：未扫过的根自动触发扫描；正在后台扫描的根与已判定不存在的根不重启 */
   const selectRoot = useCallback(async (root: RootEntry): Promise<void> => {
     const store = useAppStore.getState();
     store.selectRoot(root.id);
     const state = store.scanStateByRoot.get(root.id) ?? 'idle';
-    if (!store.scannedRoots.has(root.id) && state !== 'scanning') {
+    // 目录不存在是静态状态（靠树行右键「重新扫描」恢复）：点击选中不重扫。
+    // 否则 resetScan 会临时清掉 missing 标记并置 scanning，让树行副标题「目录不存在」闪退、行高一缩一弹
+    if (!store.scannedRoots.has(root.id) && state !== 'scanning' && !store.missingRoots.has(root.id)) {
       await startScan(root);
     }
   }, []);

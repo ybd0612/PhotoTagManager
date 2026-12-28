@@ -551,7 +551,8 @@ function TreeRowItem({
         <Typography noWrap variant="body2" sx={row.isRoot ? { fontWeight: 600 } : undefined} title={row.name}>
           {row.name}
         </Typography>
-        {row.isRoot && !scanning && (missing || !scanned) && (
+        {/* 副标题不受 scanning 门控：扫描态切换时行高恒定，避免树行一缩一弹；扫描中继续显示「尚未扫描」+ 右侧脉冲点 */}
+        {row.isRoot && (missing || !scanned) && (
           <Typography noWrap variant="caption" sx={{ opacity: 0.65, display: 'block' }} title={ariaLabel}>
             {missing ? '目录不存在' : '尚未扫描'}
           </Typography>
