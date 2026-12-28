@@ -305,9 +305,9 @@ pub struct AiSettings {
 #[serde(rename_all = "camelCase", default)]
 pub struct AiTagSettings {
     pub user_prompt: String,
-    #[serde(skip_serializing)]
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub system_prompt: String,
-    #[serde(skip_serializing)]
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub default_user_prompt: String,
 }
 
@@ -384,4 +384,34 @@ pub struct RenameFileResult {
     pub ext: String,
     pub size: u64,
     pub mtime_ms: u64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AiTagSettings;
+
+    #[test]
+    fn ai_tag_settings_serialize_full_for_ipc_but_skip_empty_for_disk() {
+        // IPC 返回带固定提示词：三个字段都要给前端，否则前端 .trim() 会崩
+        let full = AiTagSettings {
+            user_prompt: "自定义".into(),
+            system_prompt: "固定系统提示词".into(),
+            default_user_prompt: "默认用户提示词".into(),
+        };
+        let v = serde_json::to_value(&full).unwrap();
+        assert_eq!(v["userPrompt"], "自定义");
+        assert_eq!(v["systemPrompt"], "固定系统提示词");
+        assert_eq!(v["defaultUserPrompt"], "默认用户提示词");
+
+        // 落盘时 system/default 为空串：跳过，不写进 settings.json
+        let disk = AiTagSettings {
+            user_prompt: "自定义".into(),
+            system_prompt: String::new(),
+            default_user_prompt: String::new(),
+        };
+        let v = serde_json::to_value(&disk).unwrap();
+        assert_eq!(v["userPrompt"], "自定义");
+        assert!(v.get("systemPrompt").is_none());
+        assert!(v.get("defaultUserPrompt").is_none());
+    }
 }

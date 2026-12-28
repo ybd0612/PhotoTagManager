@@ -353,7 +353,14 @@ export const useAppStore = create<AppState>((set, get) => ({
   loadAiTagSettings: async () => {
     try {
       const tag = await call(getApi().aiTagGetSettings());
-      set({ aiTagSettings: tag });
+      // 补齐可能缺失的只读字段（旧版后端或未带全字段时），避免界面直接 .trim() 崩溃
+      set({
+        aiTagSettings: {
+          userPrompt: tag.userPrompt ?? DEFAULT_AI_TAG_SETTINGS.userPrompt,
+          systemPrompt: tag.systemPrompt ?? DEFAULT_AI_TAG_SETTINGS.systemPrompt,
+          defaultUserPrompt: tag.defaultUserPrompt ?? DEFAULT_AI_TAG_SETTINGS.defaultUserPrompt,
+        },
+      });
     } catch {
       // 读不到就用空配置，不能挡住启动
     }

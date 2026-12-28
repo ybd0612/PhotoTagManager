@@ -96,4 +96,15 @@ describe('设置 · 标签管理分区', () => {
       defaultUserPrompt: DEFAULT_USER,
     });
   });
+
+  it('后端漏返回 systemPrompt / defaultUserPrompt 时也不白屏（补齐为空串）', async () => {
+    // 复现线上事故：#[serde(skip_serializing)] 曾把这两个字段从 IPC 响应里剔除，
+    // 前端直接 draft.defaultUserPrompt.trim() 抛 TypeError → 整个界面白屏。
+    api.aiTagGetSettings.mockResolvedValue(ok({ userPrompt: CUSTOM_USER }));
+    await useAppStore.getState().loadAiTagSettings();
+    const pane = openTagPane();
+    expect((within(pane).getByLabelText('系统提示词') as HTMLTextAreaElement).value).toBe('');
+    expect((within(pane).getByLabelText('用户提示词') as HTMLTextAreaElement).value).toBe(CUSTOM_USER);
+    expect(within(pane).getByRole('button', { name: '恢复默认' }).hasAttribute('disabled')).toBe(false);
+  });
 });

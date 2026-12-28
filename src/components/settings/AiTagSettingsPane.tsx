@@ -28,17 +28,20 @@ export function AiTagSettingsPane(): JSX.Element {
   const [busy, setBusy] = useState<Busy>(null);
   const [feedback, setFeedback] = useState<Feedback>(null);
 
-  const dirty = draft.userPrompt.trim() !== saved.userPrompt.trim();
-  const configured = aiSettings.baseUrl.trim() !== '' && aiSettings.model.trim() !== '';
+  // 后端或旧版 IPC 可能没带 systemPrompt / defaultUserPrompt，兜成空串避免 .trim() 抛异常白屏
+  const systemPrompt = draft.systemPrompt ?? '';
+  const defaultUserPrompt = draft.defaultUserPrompt ?? '';
+  const dirty = (draft.userPrompt ?? '').trim() !== (saved.userPrompt ?? '').trim();
+  const configured = (aiSettings.baseUrl ?? '').trim() !== '' && (aiSettings.model ?? '').trim() !== '';
 
   const handleSave = async () => {
     setBusy('save');
     setFeedback(null);
     try {
       const next = await saveAiTagSettings({
-        userPrompt: draft.userPrompt.trim(),
-        systemPrompt: draft.systemPrompt,
-        defaultUserPrompt: draft.defaultUserPrompt,
+        userPrompt: (draft.userPrompt ?? '').trim(),
+        systemPrompt,
+        defaultUserPrompt,
       });
       setDraft(next);
       setFeedback({ ok: true, text: '已保存' });
@@ -75,7 +78,7 @@ export function AiTagSettingsPane(): JSX.Element {
           fullWidth
           multiline
           minRows={3}
-          value={draft.systemPrompt}
+          value={systemPrompt}
           InputProps={{ readOnly: true }}
           inputProps={{ 'aria-label': '系统提示词', 'data-testid': 'ai-tag-system-prompt' }}
           sx={{
@@ -95,7 +98,7 @@ export function AiTagSettingsPane(): JSX.Element {
           fullWidth
           multiline
           minRows={10}
-          value={draft.userPrompt}
+          value={draft.userPrompt ?? ''}
           onChange={(e) => {
             setDraft((prev) => ({ ...prev, userPrompt: e.target.value }));
             setFeedback(null);
@@ -109,9 +112,9 @@ export function AiTagSettingsPane(): JSX.Element {
         <Button
           size="small"
           variant="outlined"
-          disabled={busy !== null || draft.userPrompt.trim() === draft.defaultUserPrompt.trim()}
+          disabled={busy !== null || (draft.userPrompt ?? '').trim() === defaultUserPrompt.trim()}
           onClick={() => {
-            setDraft((prev) => ({ ...prev, userPrompt: prev.defaultUserPrompt }));
+            setDraft((prev) => ({ ...prev, userPrompt: defaultUserPrompt }));
             setFeedback(null);
           }}
           sx={{ textTransform: 'none' }}
