@@ -4,6 +4,7 @@ pub mod folder_store;
 pub mod prefs_store;
 pub mod root_store;
 pub mod scan_service;
+pub mod tag_index;
 pub mod thumbnail_service;
 pub mod updater_service;
 pub mod xmp_service;

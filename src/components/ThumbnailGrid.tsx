@@ -10,7 +10,7 @@ import { useRenameImage } from '../hooks/useRenameImage';
 import { call, getApi, toFileUrl } from '../api';
 import { collectDirAndDescendants } from '../utils/folders';
 import { isEditableTarget } from '../utils/keyboard';
-import { matchName, ROW_RATIO, sortImages, THUMB_SIZES } from '../utils/viewFilters';
+import { matchTag, ROW_RATIO, sortImages, THUMB_SIZES } from '../utils/viewFilters';
 import { overlay, tokens } from '../theme/tokens';
 import type { ImageFile, ThumbnailResult } from '../../shared/types';
 
@@ -331,11 +331,11 @@ export function ThumbnailGrid(): JSX.Element {
   }, [selectedRootId, selectedDir, tree, imagesByDir]);
   const rootScanned = selectedRootId !== null && scannedRoots.has(selectedRootId);
   const rootMissing = selectedRootId !== null && missingRoots.has(selectedRootId);
-  // 三段管道：标签筛选 → 文件名搜索 → 排序
+  // 三段管道：已选标签精确筛选 → 搜索框标签子串匹配 → 排序
   const filtered = useMemo(
     () =>
       sortImages(
-        matchName(applyTagFilter(images, tagFilter.tags, tagFilter.mode, tagCache), nameQuery),
+        matchTag(applyTagFilter(images, tagFilter.tags, tagFilter.mode, tagCache), nameQuery, tagCache),
         sortKey,
         sortDir
       ),

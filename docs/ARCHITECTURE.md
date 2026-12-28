@@ -14,7 +14,7 @@ Rust 侧（`src-tauri/`）持有文件系统 / XMP / 缩略图 / 回收站 / 持
 | 执行体           | 位置                                                | 职责                                                                                                                                                                                                                                    | 边界                                                                                                         |
 | ---------------- | --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | **Rust 后端**    | `src-tauri/src/`（`lib.rs` 入口，`main.rs` 仅转发） | 注册全部 `#[tauri::command]`；目录扫描编排；XMP 读写（自研，无外部 exiftool 进程）；缩略图生成线程池 + 磁盘缓存；回收站/重命名/剪贴板；`roots.json` / `hiddenFolders.json` / `settings.json` 持久化；托盘与窗口生命周期；代理与自动更新 | `capabilities/default.json` 仅授予 `core:default` + `core:window:allow-start-dragging`，插件只在 Rust 侧调用 |
-| **WebView 前端** | `src/`（React + MUI + Tailwind + zustand）          | 顶栏（自绘标题栏）+ 左目录树 + 右网格；虚拟滚动缩略图网格；预览覆盖层与 EXIF 信息面板；标签筛选、文件名搜索与排序；设置对话框；通过 `src/api.ts` 调用后端                                                                               | 无 Node / 文件系统权限，仅经 `invoke` 与事件订阅通信                                                         |
+| **WebView 前端** | `src/`（React + MUI + Tailwind + zustand）          | 顶栏（自绘标题栏）+ 左目录树 + 右网格；虚拟滚动缩略图网格；预览覆盖层与 EXIF 信息面板；标签筛选、标签搜索与排序；设置对话框；通过 `src/api.ts` 调用后端                                                                                 | 无 Node / 文件系统权限，仅经 `invoke` 与事件订阅通信                                                         |
 
 ### 1.3 进程间通信（IPC）设计
 
@@ -120,7 +120,7 @@ type IpcResult<T> = { ok: true; data: T } | { ok: false; error: { code: string; 
 
 ### 4.2 标签读写
 
-读取按需触发：`tags_read_image` / `tags_read_bulk` → 守卫过滤越界路径 → `spawn_blocking` 调 `xmp_service::read_tags`。写入 `tags_write_image` / `tags_write_batch` 同理，批量写经 `tags:batch-progress` 推进度；`tags_rename` 在已扫描图片路径内替换标签。
+读取按需触发：`tags_read_image` / `tags_read_bulk` → 守卫过滤越界路径 → `spawn_blocking` 先按 `(size, mtimeMs)` 查内存标签索引 `services/tag_index.rs`（命中零文件读），未命中再走 `xmp_service::read_tags`（头/尾 256 KiB 定向探测）并回填索引。写入 `tags_write_image` / `tags_write_batch` 同理并 write-through 同步索引，批量写经 `tags:batch-progress` 推进度；`tags_rename` 在已扫描图片路径内替换标签并清空索引；扫描完成按当前图片集合 `prune` 索引，删除/移走的图片自动清理。索引存 LocalAppData（原子写、损坏自愈）。
 
 ### 4.3 缩略图生成
 

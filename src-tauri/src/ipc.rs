@@ -16,6 +16,7 @@ use crate::events::{EV_BATCH_PROGRESS, EV_SCAN_DONE, EV_SCAN_ERROR, EV_SCAN_PROG
 use crate::services::ai_service;
 use crate::services::file_ops;
 use crate::services::scan_service::{ScanEvent, ScanSink};
+use crate::services::tag_index::{self, TagIndex};
 use crate::services::xmp_service;
 use crate::shared::error::{to_code, PtmError};
 use crate::shared::guards::is_inside_root;
@@ -173,11 +174,21 @@ pub fn scan_start(
     let done_root_id = root_id.clone();
     let done_root_path = root_path.clone();
     let done_scan_id = scan_id.clone();
+    let done_tag_index = state.tag_index.clone();
+    let done_scan = state.scan.clone();
     let sink: ScanSink = Arc::new(move |event: ScanEvent| match event {
         ScanEvent::Batch(batch) => {
             let _ = sink_app.emit(EV_SCAN_PROGRESS, batch);
         }
         ScanEvent::Done(stats) => {
+            // 扫描完成：按当前全部已扫描图片修剪标签索引，删除/移走的图片缓存自动清理
+            let alive_index = done_tag_index.clone();
+            let alive_paths: std::collections::HashSet<String> =
+                done_scan.all_image_paths().into_iter().collect();
+            tauri::async_runtime::spawn_blocking(move || {
+                alive_index.prune(&alive_paths);
+                alive_index.flush();
+            });
             let _ = sink_app.emit(
                 EV_SCAN_DONE,
                 ScanDonePayload {
@@ -420,6 +431,51 @@ pub fn clipboard_copy_text(text: String) -> CmdResult<()> {
 
 // ───────────────────────────── 标签 ─────────────────────────────
 
+/// 读单张标签：先按 (size, mtime) 查内存索引，命中直接返回（零文件读）；
+/// 未命中走 xmp_service 定向读并回填索引。
+fn read_tag_cached(abs_path: &str, index: &TagIndex) -> TagInfo {
+    if let Some((size, mtime_ms)) = tag_index::file_meta(Path::new(abs_path)) {
+        if let Some((tags, label)) = index.get_valid(abs_path, size, mtime_ms) {
+            return TagInfo {
+                abs_path: abs_path.to_string(),
+                subjects: tags,
+                label,
+                ok: true,
+                error: None,
+            };
+        }
+        let info = xmp_service::read_tags(abs_path);
+        if info.ok {
+            index.put(
+                abs_path,
+                size,
+                mtime_ms,
+                info.subjects.clone(),
+                info.label.clone(),
+            );
+        }
+        return info;
+    }
+    xmp_service::read_tags(abs_path)
+}
+
+/// 写成功后 write-through 同步索引：取写后真实元数据（write_tags 已恢复 mtime）
+/// 与返回的新标签写入索引，避免本应用自己的写入被 mtime 校验误判为过期。
+fn sync_index_after_write(index: &TagIndex, info: &TagInfo) {
+    if !info.ok {
+        return;
+    }
+    if let Some((size, mtime_ms)) = tag_index::file_meta(Path::new(&info.abs_path)) {
+        index.put(
+            &info.abs_path,
+            size,
+            mtime_ms,
+            info.subjects.clone(),
+            info.label.clone(),
+        );
+    }
+}
+
 #[tauri::command]
 pub async fn tags_read_image(abs_path: String, state: State<'_, AppState>) -> CmdResult<TagInfo> {
     let roots = state.root_paths();
@@ -432,7 +488,14 @@ pub async fn tags_read_image(abs_path: String, state: State<'_, AppState>) -> Cm
             error: Some("OUTSIDE_ROOT".into()),
         });
     }
-    match tauri::async_runtime::spawn_blocking(move || xmp_service::read_tags(&abs_path)).await {
+    let index = state.tag_index.clone();
+    match tauri::async_runtime::spawn_blocking(move || {
+        let info = read_tag_cached(&abs_path, &index);
+        index.flush();
+        info
+    })
+    .await
+    {
         Ok(info) => okv(info),
         Err(e) => blocking_err("读取标签失败", e),
     }
@@ -444,12 +507,13 @@ pub async fn tags_read_bulk(
     state: State<'_, AppState>,
 ) -> CmdResult<Vec<TagInfo>> {
     let roots = state.root_paths();
+    let index = state.tag_index.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
-        abs_paths
+        let out = abs_paths
             .into_iter()
             .map(|p| {
                 if is_inside_root(&p, &roots) {
-                    xmp_service::read_tags(&p)
+                    read_tag_cached(&p, &index)
                 } else {
                     TagInfo {
                         abs_path: p,
@@ -460,7 +524,9 @@ pub async fn tags_read_bulk(
                     }
                 }
             })
-            .collect::<Vec<_>>()
+            .collect::<Vec<_>>();
+        index.flush();
+        out
     })
     .await;
     match result {
@@ -483,7 +549,15 @@ pub async fn tags_write_image(
             error: Some("OUTSIDE_ROOT".into()),
         });
     }
-    match tauri::async_runtime::spawn_blocking(move || xmp_service::write_tags(&req)).await {
+    let index = state.tag_index.clone();
+    match tauri::async_runtime::spawn_blocking(move || {
+        let info = xmp_service::write_tags(&req);
+        sync_index_after_write(&index, &info);
+        index.flush();
+        info
+    })
+    .await
+    {
         Ok(info) => okv(info),
         Err(e) => blocking_err("写入标签失败", e),
     }
@@ -497,15 +571,23 @@ pub async fn tags_write_batch(
 ) -> CmdResult<BatchWriteResult> {
     let roots = state.root_paths();
     let app_for_cb = app.clone();
+    let index = state.tag_index.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         // 越界路径直接剔除（不写盘）；合法请求逐张处理并推进度
         let allowed: Vec<TagWriteRequest> = reqs
             .into_iter()
             .filter(|r| is_inside_root(&r.abs_path, &roots))
             .collect();
-        xmp_service::write_tags_batch(&allowed, |done, total| {
-            let _ = app_for_cb.emit(EV_BATCH_PROGRESS, BatchProgress { done, total });
-        })
+        let idx = index.clone();
+        let counts = xmp_service::write_tags_batch(
+            &allowed,
+            |done, total| {
+                let _ = app_for_cb.emit(EV_BATCH_PROGRESS, BatchProgress { done, total });
+            },
+            |info| sync_index_after_write(&idx, info),
+        );
+        index.flush();
+        counts
     })
     .await;
     match result {
@@ -521,12 +603,17 @@ pub async fn tags_write_batch(
 pub async fn tags_rename(from: String, to: String, state: State<'_, AppState>) -> CmdResult<u32> {
     let paths = state.scan.all_image_paths();
     let roots = state.root_paths();
+    let index = state.tag_index.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let allowed: Vec<String> = paths
             .into_iter()
             .filter(|p| is_inside_root(p, &roots))
             .collect();
-        xmp_service::rename_tag(&from, &to, &allowed)
+        let n = xmp_service::rename_tag(&from, &to, &allowed);
+        // 重命名会改动一批文件的标签，索引整体失效，下次读取自动重建
+        index.clear();
+        index.flush();
+        n
     })
     .await;
     match result {

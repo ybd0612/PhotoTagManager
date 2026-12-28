@@ -120,7 +120,7 @@ describe('G11 全局 ? 唤出快捷键', () => {
       selectedDir: '',
     } as never);
     render(<AppLayout />);
-    const box = screen.getByPlaceholderText('搜索文件名');
+    const box = screen.getByPlaceholderText('搜索标签');
     fireEvent.keyDown(box, { key: '?', shiftKey: true });
     expect(screen.queryByTestId('shortcut-list')).toBeNull();
   });
@@ -135,6 +135,6 @@ describe('G11 全局 ? 唤出快捷键', () => {
     } as never);
     render(<AppLayout />);
     fireEvent.keyDown(window, { key: 'f', ctrlKey: true });
-    expect(document.activeElement).toBe(screen.getByPlaceholderText('搜索文件名'));
+    expect(document.activeElement).toBe(screen.getByPlaceholderText('搜索标签'));
   });
 });

@@ -372,14 +372,14 @@ describe('批次2 G7 状态栏', () => {
     seedGallery('截图');
     render(<AppLayout />);
     const api = (window as unknown as { api: PhotoTagApi }).api;
-    expect(screen.getByPlaceholderText('搜索文件名')).toBeTruthy();
+    expect(screen.getByPlaceholderText('搜索标签')).toBeTruthy();
     // 标签常驻第二行；AND/OR 条件图标常驻主行
     expect(screen.getByRole('group', { name: '常用标签' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '同时包含' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '任一包含' })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: '收起筛选工具条' }));
-    expect(screen.queryByPlaceholderText('搜索文件名')).toBeNull();
+    expect(screen.queryByPlaceholderText('搜索标签')).toBeNull();
     expect(screen.queryByRole('group', { name: '常用标签' })).toBeNull();
     expect(screen.queryByRole('button', { name: '同时包含' })).toBeNull();
     // 展开箭头常驻，才能把工具条点回来
@@ -392,7 +392,7 @@ describe('批次2 G7 状态栏', () => {
     ).toBe(true);
 
     fireEvent.click(screen.getByRole('button', { name: '展开筛选工具条' }));
-    expect(screen.getByPlaceholderText('搜索文件名')).toBeTruthy();
+    expect(screen.getByPlaceholderText('搜索标签')).toBeTruthy();
     expect(screen.getByRole('group', { name: '常用标签' })).toBeTruthy();
   });
 

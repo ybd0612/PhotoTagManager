@@ -160,8 +160,8 @@ export function TagFilterBar(): JSX.Element {
                     setNameQuery('');
                   }
                 }}
-                placeholder="搜索文件名"
-                aria-label="搜索文件名"
+                placeholder="搜索标签"
+                aria-label="搜索标签"
                 sx={{ width: 180 }}
                 InputProps={{
                   startAdornment: (

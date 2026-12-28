@@ -1,6 +1,6 @@
-// 批次1 的纯函数：文件名搜索 + 排序。先红后绿。
+// 纯函数：标签搜索 + 排序。
 import { describe, it, expect } from 'vitest';
-import { matchName, sortImages, THUMB_SIZES, type SortKey, type SortDir } from '../src/utils/viewFilters';
+import { matchTag, sortImages, THUMB_SIZES, type SortKey, type SortDir } from '../src/utils/viewFilters';
 import type { ImageFile } from '../shared/types';
 
 function img(name: string, over: Partial<ImageFile> = {}): ImageFile {
@@ -18,22 +18,43 @@ function img(name: string, over: Partial<ImageFile> = {}): ImageFile {
   };
 }
 
-describe('utils/viewFilters.matchName —— 文件名搜索', () => {
-  const list = [img('PixPin_2025-07-16.png'), img('照片 海边.jpg'), img('Readme.md')];
+describe('utils/viewFilters.matchTag —— 标签搜索', () => {
+  const list = [
+    img('a.png', { tags: ['工作记录', '空压机'] }),
+    img('海边.jpg', { tags: ['风景', '海边'] }),
+    img('b.md', { tags: ['MQTT'] }),
+    img('无标签.jpg', { tags: [] }),
+  ];
+  // 模拟 tagCache 已加载了部分图片的实时标签（优先于 image.tags）
+  const cache = new Map<string, string[]>([['C:/P/a.png', ['群聊截图', '空压机']]]);
 
   it('空查询原样返回同一批（不复制不重排）', () => {
-    expect(matchName(list, '')).toEqual(list);
-    expect(matchName(list, '   ')).toEqual(list);
+    expect(matchTag(list, '', cache)).toEqual(list);
+    expect(matchTag(list, '   ', cache)).toEqual(list);
   });
 
-  it('子串匹配大小写不敏感，中文也能搜', () => {
-    expect(matchName(list, 'pixpin').map((i) => i.name)).toEqual(['PixPin_2025-07-16.png']);
-    expect(matchName(list, '海边').map((i) => i.name)).toEqual(['照片 海边.jpg']);
-    expect(matchName(list, 'MD').map((i) => i.name)).toEqual(['Readme.md']);
+  it('只匹配标签子串，大小写不敏感，中文也能搜', () => {
+    expect(matchTag(list, '空压', cache).map((i) => i.name)).toEqual(['a.png']);
+    expect(matchTag(list, '海边', cache).map((i) => i.name)).toEqual(['海边.jpg']);
+    expect(matchTag(list, 'mqtt', cache).map((i) => i.name)).toEqual(['b.md']);
+  });
+
+  it('只搜标签、绝不搜文件名（即便文件名包含查询词）', () => {
+    expect(matchTag(list, '海边.jpg', cache)).toEqual([]);
+    expect(matchTag(list, 'md', cache)).toEqual([]);
+    expect(matchTag(list, '无标签', cache)).toEqual([]);
+  });
+
+  it('tagCache 优先于 image.tags，且多关键词按 AND 处理', () => {
+    // a.png 实时标签是 ['群聊截图','空压机']，不再是旧 tags
+    expect(matchTag(list, '群聊', cache).map((i) => i.name)).toEqual(['a.png']);
+    expect(matchTag(list, '工作记录', cache)).toEqual([]);
+    expect(matchTag(list, '群聊 空压', cache).map((i) => i.name)).toEqual(['a.png']);
+    expect(matchTag(list, '群聊 海边', cache)).toEqual([]);
   });
 
   it('没匹配到就是空数组（界面要能区分"没匹配"与"目录本来就空"）', () => {
-    expect(matchName(list, '不存在的词')).toEqual([]);
+    expect(matchTag(list, '不存在的词', cache)).toEqual([]);
   });
 });
 

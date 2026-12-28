@@ -27,7 +27,7 @@ export const SHORTCUTS: Shortcut[] = [
   { keys: '空格', action: '选中 / 反选当前游标（配合方向键就是多选）', scope: '网格' },
   { keys: 'F2', action: '重命名当前图片（网格游标 / 预览当前图），扩展名保持不变', scope: '网格 · 预览' },
   { keys: 'Ctrl + 1', action: '把焦点送回图片网格', scope: '全局' },
-  { keys: 'Ctrl + F', action: '聚焦文件名搜索框（框里按 Esc 清空）', scope: '全局' },
+  { keys: 'Ctrl + F', action: '聚焦标签搜索框（框里按 Esc 清空）', scope: '全局' },
   { keys: 'T', action: '聚焦标签输入框（网格多选时直接进批量标签）', scope: '网格 · 预览' },
   { keys: 'Esc', action: '关闭预览、对话框或菜单；网格里清空多选', scope: '全局' },
   { keys: 'Ctrl + C', action: '把当前文件复制到剪贴板，可在资源管理器粘贴', scope: '预览 · 网格' },

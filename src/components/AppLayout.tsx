@@ -188,7 +188,7 @@ export function AppLayout(): JSX.Element {
         useAppStore.getState().requestGridFocus();
         return;
       }
-      // 聚焦文件名搜索框：输入框里也生效（在搜索框里按 = 选中已有查询，直接重打）
+      // 聚焦标签搜索框：输入框里也生效（在搜索框里按 = 选中已有查询，直接重打）
       if (isPlainCtrl(e) && e.key.toLowerCase() === 'f') {
         e.preventDefault();
         useAppStore.getState().requestNameQueryFocus();

@@ -13,11 +13,17 @@ export const THUMB_SIZES: Record<ThumbSize, number> = { small: 168, medium: 216,
 
 export const ROW_RATIO = 148 / 168;
 
-/** 文件名子串搜索：大小写不敏感；空查询原样返回（不复制不重排） */
-export function matchName(images: ImageFile[], query: string): ImageFile[] {
-  const q = (query ?? '').trim().toLowerCase();
-  if (!q) return images;
-  return images.filter((image) => image.name.toLowerCase().includes(q));
+/**
+ * 标签子串搜索：大小写不敏感，只搜标签（不搜文件名）。
+ * 空格分隔多关键词按 AND 处理，每个词匹配该图任一标签的子串；空查询原样返回（不复制不重排）。
+ */
+export function matchTag(images: ImageFile[], query: string, tagCache: Map<string, string[]>): ImageFile[] {
+  const terms = (query ?? '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (terms.length === 0) return images;
+  return images.filter((image) => {
+    const tags = (tagCache.get(image.absPath) ?? image.tags ?? []).map((t) => t.toLowerCase());
+    return terms.every((term) => tags.some((t) => t.includes(term)));
+  });
 }
 
 export function sortImages(images: ImageFile[], key: SortKey, dir: SortDir): ImageFile[] {

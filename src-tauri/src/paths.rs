@@ -30,6 +30,11 @@ impl AppPaths {
     pub fn thumb_cache_dir(&self) -> PathBuf {
         self.cache.join("thumbnails")
     }
+
+    /// 标签元数据索引（LocalAppData，避免进 Roaming 被 OneDrive 同步）
+    pub fn tag_index_file(&self) -> PathBuf {
+        self.cache.join("tag_index.json")
+    }
 }
 
 /// 旧 Electron 数据目录若存在，只告警并把「新目录缺失的配置文件」复制一份过去：

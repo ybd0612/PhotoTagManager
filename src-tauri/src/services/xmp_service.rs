@@ -99,15 +99,58 @@ pub fn read_tags_bulk(abs_paths: &[String]) -> Vec<TagInfo> {
     abs_paths.iter().map(|p| read_tags(p)).collect()
 }
 
+/// 定向探测窗口大小：XMP packet 一般仅几百字节，本程序写 JPEG 时把 packet 放 SOI 后的 APP1
+/// （文件头）、写 PNG 时放 IEND 前的 iTXt（文件尾）。只读头/尾两个窗口即可覆盖几乎所有图片，
+/// 避免把几 MB~几十 MB 的像素数据整文件读进内存——这是 4000+ 张图启动读标签的主要 IO 来源。
+const PROBE_BYTES: u64 = 256 * 1024;
+
 /// 在文件字节里定位 XMP packet（返回字符串形式）。
+/// 只探头部与尾部窗口；两窗口都无 `<x:xmpmeta` 起始标记时直接判定无 XMP，不读全文件。
+/// 仅当出现起始标记但 packet 跨窗口未闭合时，才回退整文件读取兜底。
 fn read_packet(abs_path: &str) -> PtmResult<Option<String>> {
-    let buf = fs::read(abs_path).map_err(|e| {
+    use std::io::{Read, Seek, SeekFrom};
+
+    let mut file = fs::File::open(abs_path).map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
             PtmError::NotFound(abs_path.to_string())
         } else {
             PtmError::Io(e)
         }
     })?;
+    let len = file.metadata().map_err(PtmError::Io)?.len();
+    let probe = len.min(PROBE_BYTES);
+
+    let mut head = Vec::with_capacity(probe as usize);
+    (&mut file)
+        .take(probe)
+        .read_to_end(&mut head)
+        .map_err(PtmError::Io)?;
+    if let Some(packet) = extract_packet(&head) {
+        return Ok(Some(packet));
+    }
+
+    // PNG 的 iTXt 在 IEND 之前（文件尾）；小文件已被 head 完整覆盖，只有大文件才需再探尾。
+    let mut tail: Vec<u8> = Vec::new();
+    if len > probe {
+        file.seek(SeekFrom::End(-(probe as i64)))
+            .map_err(PtmError::Io)?;
+        tail.reserve(probe as usize);
+        (&mut file)
+            .take(probe)
+            .read_to_end(&mut tail)
+            .map_err(PtmError::Io)?;
+        if let Some(packet) = extract_packet(&tail) {
+            return Ok(Some(packet));
+        }
+    }
+
+    const START: &[u8] = b"<x:xmpmeta";
+    let has_start = find_subslice(&head, START).is_some() || find_subslice(&tail, START).is_some();
+    if !has_start {
+        return Ok(None);
+    }
+    // 极端情况：packet 起始在窗口内但超过窗口仍未闭合，整文件读兜底
+    let buf = fs::read(abs_path).map_err(PtmError::Io)?;
     Ok(extract_packet(&buf))
 }
 
@@ -575,16 +618,20 @@ fn rewrite_png(buf: &[u8], packet: &[u8]) -> PtmResult<Vec<u8>> {
     Ok(out)
 }
 
-/// 批量写入：逐张处理并推进度（对齐 tags:batch-progress）
+/// 批量写入：逐张处理并推进度（对齐 tags:batch-progress）。
+/// `on_written` 回传每张成功结果，供调用方 write-through 同步标签索引，避免再读一次文件。
 pub fn write_tags_batch(
     reqs: &[TagWriteRequest],
     mut on_progress: impl FnMut(usize, usize),
+    mut on_written: impl FnMut(&TagInfo),
 ) -> (u32, u32) {
     let mut ok_count = 0u32;
     let mut fail_count = 0u32;
     for (i, req) in reqs.iter().enumerate() {
-        if write_tags(req).ok {
+        let info = write_tags(req);
+        if info.ok {
             ok_count += 1;
+            on_written(&info);
         } else {
             fail_count += 1;
         }
@@ -1019,5 +1066,67 @@ mod tests {
             map_error(&PtmError::UnsupportedFormat("x".into())),
             "UNSUPPORTED_FORMAT"
         );
+    }
+
+    /// 定向读必须覆盖：JPEG 头部 APP1、PNG 尾部 iTXt、无 XMP 大文件、超长 packet 兜底。
+    fn with_temp_image(name: &str, build: impl FnOnce(&std::path::Path)) {
+        let path = std::env::temp_dir().join(format!("ptm-xmp-{}-{}", std::process::id(), name));
+        build(&path);
+        let info = read_tags(&path.to_string_lossy());
+        let _ = fs::remove_file(&path);
+        assert!(info.ok, "read_tags 不应报错：{:?}", info.error);
+        assert_eq!(info.subjects, vec!["猫".to_string(), "客厅".to_string()]);
+    }
+
+    #[test]
+    fn probe_reads_jpeg_header_without_whole_file() {
+        with_temp_image("jpeg.jpg", |path| {
+            let packet = build_packet(&["猫".into(), "客厅".into()], None);
+            // SOI + XMP APP1 + 远超 PROBE_BYTES 的「像素」填充
+            let jpeg = rewrite_jpeg(&[0xFF, 0xD8, 0xFF, 0xD9], packet.as_bytes()).unwrap();
+            let mut all = jpeg;
+            all.resize((PROBE_BYTES * 2) as usize, 0x55);
+            fs::write(path, all).unwrap();
+        });
+    }
+
+    #[test]
+    fn probe_reads_png_tail_itxt() {
+        with_temp_image("png.png", |path| {
+            let packet = build_packet(&["猫".into(), "客厅".into()], None);
+            let mut raw: Vec<u8> = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+            raw.extend_from_slice(&[0, 0, 0, 0, b'I', b'H', b'D', b'R', 0, 0, 0, 0]);
+            // 一个超过探测窗口的合法 IDAT chunk，确保 XMP 只能从尾部窗口命中
+            let payload_len = (PROBE_BYTES * 2) as u32;
+            raw.extend_from_slice(&payload_len.to_be_bytes());
+            raw.extend_from_slice(b"IDAT");
+            raw.resize(raw.len() + payload_len as usize, 0x33);
+            raw.extend_from_slice(&[0, 0, 0, 0]); // CRC（rewrite_png 不校验已有块）
+            raw.extend_from_slice(&[0, 0, 0, 0, b'I', b'E', b'N', b'D', 0, 0, 0, 0]);
+            let out = rewrite_png(&raw, packet.as_bytes()).unwrap();
+            fs::write(path, out).unwrap();
+        });
+    }
+
+    #[test]
+    fn probe_falls_back_when_packet_exceeds_window() {
+        with_temp_image("long.jpg", |path| {
+            // 构造一个起始在头部、闭合在探测窗口之外的超长 packet
+            let filler = "x".repeat((PROBE_BYTES * 2) as usize);
+            let text = format!(
+                "<x:xmpmeta xmlns:ptm=\"{filler}\" ptm:Tags=\"[&quot;猫&quot;,&quot;客厅&quot;]\"></x:xmpmeta>"
+            );
+            fs::write(path, text.as_bytes()).unwrap();
+        });
+    }
+
+    #[test]
+    fn probe_returns_empty_for_large_image_without_xmp() {
+        let path = std::env::temp_dir().join(format!("ptm-xmp-noxmp-{}.jpg", std::process::id()));
+        fs::write(&path, vec![0x55u8; (PROBE_BYTES * 2) as usize]).unwrap();
+        let info = read_tags(&path.to_string_lossy());
+        let _ = fs::remove_file(&path);
+        assert!(info.ok);
+        assert!(info.subjects.is_empty());
     }
 }

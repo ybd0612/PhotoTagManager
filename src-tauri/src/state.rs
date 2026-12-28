@@ -12,6 +12,7 @@ use crate::services::folder_store::FolderStore;
 use crate::services::prefs_store::PrefsStore;
 use crate::services::root_store::RootStore;
 use crate::services::scan_service::ScanService;
+use crate::services::tag_index::TagIndex;
 use crate::services::thumbnail_service::ThumbnailService;
 use crate::services::updater_service::UpdaterService;
 
@@ -22,6 +23,7 @@ pub struct AppState {
     pub prefs: Arc<PrefsStore>,
     pub scan: Arc<ScanService>,
     pub thumbs: Arc<ThumbnailService>,
+    pub tag_index: Arc<TagIndex>,
     pub updater: Arc<UpdaterService>,
     /// 托盘句柄：必须持有，drop 会把图标从任务栏移除（Tauri 的 TrayIcon 是 RAII 资源）
     pub tray: Mutex<Option<TrayIcon>>,
@@ -36,6 +38,7 @@ impl AppState {
         let folders_file = paths.hidden_folders_file();
         let settings_file = paths.settings_file();
         let thumbs = ThumbnailService::new(paths.thumb_cache_dir());
+        let tag_index = TagIndex::new(paths.tag_index_file());
         Self {
             roots: Arc::new(Mutex::new(RootStore::new(roots_file))),
             folders: Arc::new(Mutex::new(FolderStore::new(folders_file))),
@@ -43,6 +46,7 @@ impl AppState {
             paths,
             scan: Arc::new(ScanService::new()),
             thumbs: Arc::new(thumbs),
+            tag_index: Arc::new(tag_index),
             updater: Arc::new(UpdaterService::default()),
             tray: Mutex::new(None),
             maximized: AtomicBool::new(false),

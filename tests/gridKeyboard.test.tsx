@@ -146,7 +146,11 @@ describe('网格键盘导航', () => {
   });
 
   it('Ctrl + A 只选筛出来的那些，不会把整目录都选上', () => {
-    useAppStore.setState({ nameQuery: 'a.jpg' });
+    // 搜索框现在只搜标签：给 a.jpg 打上独有标签再搜
+    useAppStore.setState({
+      nameQuery: '独有标签',
+      tagCache: new Map([[`C:\\Photos\\a.jpg`, ['独有标签']]]),
+    });
     render(<ThumbnailGrid />);
     fireEvent.keyDown(grid(), { key: 'a', ctrlKey: true });
     expect([...state().selectedImages]).toEqual(['id-a.jpg']);
