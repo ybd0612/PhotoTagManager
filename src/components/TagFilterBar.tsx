@@ -130,40 +130,46 @@ export function TagFilterBar(): JSX.Element {
       // 与上下板块相接，四角必须是直的；写在 sx 里才压得住 MUI Paper 的默认圆角
       sx={{ bgcolor: 'var(--ptm-chrome-bg)', borderRadius: 0 }}
     >
-      {/* 单行图标化工具条：flex-nowrap 保证任何宽度下都不折行 */}
+      {/* 单行图标化工具条：flex-nowrap 保证任何宽度下都不折行；搜索框靠左，其余图标整体居右 */}
       <Stack direction="row" alignItems="center" spacing={1} className="min-w-0 flex-nowrap">
         {filterBarVisible && (
+          <TextField
+            size="small"
+            inputRef={nameInputRef}
+            value={nameQuery}
+            onChange={(e) => setNameQuery(e.target.value)}
+            onKeyDown={(e) => {
+              // Esc 清空而不是把这一行字留在那儿：Ctrl+F 进来 → 打几个字 → Esc 退出的闭环
+              if (e.key === 'Escape' && nameQuery) {
+                e.preventDefault();
+                setNameQuery('');
+              }
+            }}
+            placeholder="搜索文件名"
+            aria-label="搜索文件名"
+            sx={{ width: 180 }}
+            InputProps={{
+              startAdornment: (
+                <InputAdornment position="start">
+                  <SearchIcon sx={{ fontSize: 16 }} />
+                </InputAdornment>
+              ),
+              endAdornment: nameQuery ? (
+                <InputAdornment position="end">
+                  <IconButton size="small" aria-label="清空搜索" onClick={() => setNameQuery('')}>
+                    <CloseIcon fontSize="small" />
+                  </IconButton>
+                </InputAdornment>
+              ) : null,
+            }}
+          />
+        )}
+
+        {/* 弹性占位：把搜索框以外的所有图标推到最右，收起态则只剩最右的展开箭头 */}
+        <Box sx={{ flex: 1 }} />
+
+        {filterBarVisible && (
           <>
-            <TextField
-              size="small"
-              inputRef={nameInputRef}
-              value={nameQuery}
-              onChange={(e) => setNameQuery(e.target.value)}
-              onKeyDown={(e) => {
-                // Esc 清空而不是把这一行字留在那儿：Ctrl+F 进来 → 打几个字 → Esc 退出的闭环
-                if (e.key === 'Escape' && nameQuery) {
-                  e.preventDefault();
-                  setNameQuery('');
-                }
-              }}
-              placeholder="搜索文件名"
-              aria-label="搜索文件名"
-              sx={{ width: 180 }}
-              InputProps={{
-                startAdornment: (
-                  <InputAdornment position="start">
-                    <SearchIcon sx={{ fontSize: 16 }} />
-                  </InputAdornment>
-                ),
-                endAdornment: nameQuery ? (
-                  <InputAdornment position="end">
-                    <IconButton size="small" aria-label="清空搜索" onClick={() => setNameQuery('')}>
-                      <CloseIcon fontSize="small" />
-                    </IconButton>
-                  </InputAdornment>
-                ) : null,
-              }}
-            />
             <ToggleButtonGroup
               exclusive
               size="small"
@@ -192,27 +198,22 @@ export function TagFilterBar(): JSX.Element {
                 </Badge>
               </IconButton>
             </Tooltip>
+            <ToggleButtonGroup
+              exclusive
+              size="small"
+              value={thumbSize}
+              onChange={(_e, value: ThumbSize | null) => value && setThumbSize(value)}
+              aria-label="缩略图大小"
+            >
+              {thumbOptions.map((opt) => (
+                <Tooltip key={opt.key} title={opt.label}>
+                  <ToggleButton value={opt.key} aria-label={opt.label} sx={{ px: 1, py: 0.25 }}>
+                    {opt.icon}
+                  </ToggleButton>
+                </Tooltip>
+              ))}
+            </ToggleButtonGroup>
           </>
-        )}
-
-        <Box sx={{ flex: 1 }} />
-
-        {filterBarVisible && (
-          <ToggleButtonGroup
-            exclusive
-            size="small"
-            value={thumbSize}
-            onChange={(_e, value: ThumbSize | null) => value && setThumbSize(value)}
-            aria-label="缩略图大小"
-          >
-            {thumbOptions.map((opt) => (
-              <Tooltip key={opt.key} title={opt.label}>
-                <ToggleButton value={opt.key} aria-label={opt.label} sx={{ px: 1, py: 0.25 }}>
-                  {opt.icon}
-                </ToggleButton>
-              </Tooltip>
-            ))}
-          </ToggleButtonGroup>
         )}
 
         <Tooltip title={filterBarVisible ? '收起搜索与排序工具条' : '展开搜索与排序工具条'}>
