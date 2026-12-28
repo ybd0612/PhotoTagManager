@@ -85,6 +85,7 @@ export function AppLayout(): JSX.Element {
   const setSnackbar = useAppStore((s) => s.setSnackbar);
   const treeCollapsed = useAppStore((s) => s.treeCollapsed);
   const toggleTreeCollapsed = useAppStore((s) => s.toggleTreeCollapsed);
+  const aiBatchProgress = useAppStore((s) => s.aiBatchProgress);
 
   const { actions: rootActions, dialogs: rootDialogs } = useRootActions();
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -205,6 +206,10 @@ export function AppLayout(): JSX.Element {
 
   const scanning = currentRootScanState === 'scanning';
   const hasRoot = roots.length > 0 && selectedRootId !== null;
+  /** 批量 AI 打标签进度百分比：顶栏设置按钮旁展示，取代网格遮罩 */
+  const aiBatchPercent = aiBatchProgress
+    ? Math.round((aiBatchProgress.done / Math.max(1, aiBatchProgress.total)) * 100)
+    : 0;
   // 通知卡只在需要用户有所动作、或正在跑的时候出现；not-available 这类"没什么可说"的静默
   const updateNoticeVisible =
     update.status.state === 'available' ||
@@ -237,13 +242,38 @@ export function AppLayout(): JSX.Element {
           </Typography>
         </Stack>
 
-        {/* 次操作区：扫描中才出现「取消」，分隔线随之只在需要它时渲染 */}
+        {/* 次操作区：扫描中才出现「取消」；批量 AI 队列运行时在设置按钮旁显示进度条 */}
         <Stack direction="row" spacing={1} alignItems="center" className="shrink-0">
           {scanning && (
             <>
               <Button variant="text" color="error" startIcon={<StopCircleIcon />} onClick={handleCancel}>
                 取消
               </Button>
+              <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />
+            </>
+          )}
+          {aiBatchProgress && (
+            <>
+              <Stack
+                direction="row"
+                spacing={1}
+                alignItems="center"
+                role="status"
+                aria-live="polite"
+                data-testid="ai-batch-progress"
+              >
+                <Typography variant="caption" color="text.secondary" noWrap>
+                  AI 生成标签 {aiBatchProgress.done}/{aiBatchProgress.total}
+                </Typography>
+                <Box className="w-24">
+                  <LinearProgress
+                    variant="determinate"
+                    value={aiBatchPercent}
+                    sx={{ height: 4 }}
+                    aria-label={`AI 生成标签进度 ${aiBatchPercent}%`}
+                  />
+                </Box>
+              </Stack>
               <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />
             </>
           )}

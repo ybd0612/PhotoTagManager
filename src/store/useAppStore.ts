@@ -123,6 +123,9 @@ interface AppState {
   tagEpoch: number;
   preview: PreviewState | null;
   snackbar: string | null;
+  /** 批量 AI 打标签队列进度：null 表示空闲，非 null 表示正在运行（单一来源，防重入 + 顶栏进度条） */
+  aiBatchProgress: { done: number; total: number } | null;
+  setAiBatchProgress(progress: { done: number; total: number } | null): void;
 
   // 根目录
   setRoots(roots: RootEntry[]): void;
@@ -180,6 +183,8 @@ interface AppState {
   previewStep(delta: number): void;
   // 提示
   setSnackbar(message: string | null): void;
+  /** 批量 AI 打标签队列进度：null = 空闲；顶栏进度条与右键菜单防重入共用 */
+  setAiBatchProgress(progress: { done: number; total: number } | null): void;
 }
 
 // 模块级目录节点索引：rootKey(rootId, relPath) → FolderNode（增量合并用）
@@ -396,6 +401,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   tagEpoch: 0,
   preview: null,
   snackbar: null,
+  aiBatchProgress: null,
 
   // ---- 根目录（R10） ----
   setRoots: (roots) => {
@@ -849,4 +855,5 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   setSnackbar: (snackbar) => set({ snackbar }),
+  setAiBatchProgress: (aiBatchProgress) => set({ aiBatchProgress }),
 }));

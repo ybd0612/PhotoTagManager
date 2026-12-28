@@ -355,8 +355,8 @@ export function ThumbnailGrid(): JSX.Element {
   const { askRename, dialog: renameDialog } = useRenameImage();
   const [imageErrors, setImageErrors] = useState<Set<string>>(new Set());
   const [retryNonce, setRetryNonce] = useState<Map<string, number>>(new Map());
-  /** 多选右键「AI 一键生成标签」的进度：null = 空闲，否则显示遮罩并阻止重复触发 */
-  const [aiBatch, setAiBatch] = useState<{ done: number; total: number } | null>(null);
+  /** 批量 AI 打标签队列进度（全局单一来源）：顶栏展示进度条，非空即禁止重入 */
+  const aiBatch = useAppStore((s) => s.aiBatchProgress);
   // 捕获 mousedown 那一刻的修饰键，供 GridCell 的 click 兜底（应对先松 Ctrl 再松鼠标）
   const modsRef = useRef<{ ctrl: boolean; shift: boolean }>({ ctrl: false, shift: false });
 
@@ -790,15 +790,18 @@ export function ThumbnailGrid(): JSX.Element {
   };
 
   /**
-   * 多选右键「AI 一键生成标签」：对 paths 逐张调视觉模型，建议标签直接按差量写 XMP，不弹确认框。
+   * 多选右键「AI 一键生成标签」：队列化逐张调视觉模型，建议标签直接按差量写 XMP，不弹确认框。
+   * 进度写全局 store（顶栏设置旁展示进度条，不再用遮罩挡住网格）；生成中禁止重入。
    * 限并发 3 避免一次打满视觉服务；单张失败不中断其余，最后汇总一次批量写 + 回填缓存。
    */
   const handleAiBatchTag = async (): Promise<void> => {
     const paths = contextMenu?.paths ?? [];
     setContextMenu(null);
-    if (aiBatch !== null || paths.length === 0) return;
     const state = useAppStore.getState();
-    setAiBatch({ done: 0, total: paths.length });
+    // 队列锁从 store 读实时值：即使菜单 disabled 还没重渲染，连点也不会起第二条队列
+    if (state.aiBatchProgress !== null || paths.length === 0) return;
+    const setProgress = state.setAiBatchProgress;
+    setProgress({ done: 0, total: paths.length });
     const addReqs: { absPath: string; add: string[] }[] = [];
     let recognizeFailed = 0;
     try {
@@ -815,7 +818,9 @@ export function ThumbnailGrid(): JSX.Element {
           } catch {
             recognizeFailed += 1;
           }
-          setAiBatch((prev) => (prev ? { ...prev, done: prev.done + 1 } : null));
+          // 读-改-写同步完成，中间无 await，并发 worker 不会丢进度
+          const prev = useAppStore.getState().aiBatchProgress;
+          if (prev) setProgress({ ...prev, done: prev.done + 1 });
         }
       };
       await Promise.all(Array.from({ length: Math.min(3, paths.length) }, () => worker()));
@@ -835,7 +840,7 @@ export function ThumbnailGrid(): JSX.Element {
     } catch (err) {
       state.setSnackbar(`AI 一键生成标签失败：${err instanceof Error ? err.message : String(err)}`);
     } finally {
-      setAiBatch(null);
+      setProgress(null);
     }
   };
 
@@ -991,25 +996,6 @@ export function ThumbnailGrid(): JSX.Element {
       </Menu>
       {trashDialog}
       {renameDialog}
-      {/* AI 一键生成标签期间的遮罩：盖住网格，阻止重复触发；sk-pulse 随 reducedMotion 降级 */}
-      {aiBatch && (
-        <Box
-          data-testid="grid-ai-tag-loading"
-          role="status"
-          aria-live="polite"
-          className="absolute inset-0 flex flex-col items-center justify-center gap-3"
-          sx={{ bgcolor: overlay.scrim, zIndex: 10 }}
-        >
-          <div
-            className="sk-pulse"
-            aria-hidden="true"
-            style={{ width: 28, height: 28, '--sk-color': 'rgba(255,255,255,0.9)' } as React.CSSProperties}
-          />
-          <Typography variant="body2" sx={{ color: 'white' }}>
-            AI 正在生成标签（{aiBatch.done}/{aiBatch.total}）…
-          </Typography>
-        </Box>
-      )}
     </div>
   );
 }

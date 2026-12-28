@@ -3,6 +3,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, fireEvent, cleanup, screen, waitFor } from '@testing-library/react';
 import { ThumbnailGrid } from '../src/components/ThumbnailGrid';
+import { AppLayout } from '../src/components/AppLayout';
 import { rootKey, useAppStore } from '../src/store/useAppStore';
 import type { ImageFile, PhotoTagApi } from '../shared/types';
 
@@ -26,6 +27,8 @@ const apiMock = {
   revealFileInExplorer: vi.fn(async () => ok(undefined)),
   trashFiles: vi.fn(async () => ok({ trashed: [], failed: [] })),
   copyFileToClipboard: vi.fn(async () => ok(undefined)),
+  onUpdateStatus: vi.fn(() => () => undefined),
+  checkUpdate: vi.fn(async () => ok({ state: 'idle' as const })),
 };
 const api = apiMock as unknown as PhotoTagApi;
 
@@ -70,6 +73,7 @@ beforeEach(() => {
     nameQuery: '',
     tagFilter: { tags: [], mode: 'AND' },
     snackbar: null,
+    aiBatchProgress: null,
   });
 });
 
@@ -105,7 +109,7 @@ describe('网格多选右键 · AI 一键生成标签', () => {
     expect(useAppStore.getState().snackbar).toContain('AI 已为 2 张写入标签');
   });
 
-  it('生成期间显示进度遮罩，结束后消失', async () => {
+  it('生成期间顶栏设置旁显示进度条、网格无遮罩，且队列锁禁止重复点击', async () => {
     const releases: Array<(v: { ok: true; data: string[] }) => void> = [];
     apiMock.aiTagImage.mockImplementation(
       () =>
@@ -113,15 +117,24 @@ describe('网格多选右键 · AI 一键生成标签', () => {
           releases.push(resolve);
         })
     );
-    render(<ThumbnailGrid />);
+    render(<AppLayout />);
     fireEvent.contextMenu(screen.getByRole('button', { name: `打开图片预览：${a.name}` }));
     fireEvent.click(screen.getByTestId('menu-ai-tag'));
 
-    await waitFor(() => expect(screen.getByTestId('grid-ai-tag-loading')).toBeTruthy());
-    // 限并发 3，两张同时挂起；收集全部 resolver 再一起放行
+    // 进度条出现在顶栏，网格遮罩不再存在
+    await waitFor(() => expect(screen.getByTestId('ai-batch-progress').textContent).toContain('AI 生成标签 0/2'));
+    expect(screen.queryByTestId('grid-ai-tag-loading')).toBeNull();
     await waitFor(() => expect(releases.length).toBe(2));
+
+    // 生成中再右键，菜单项禁用；即使强行触发点击，队列锁也拦住重复调用
+    fireEvent.contextMenu(screen.getByRole('button', { name: `打开图片预览：${a.name}` }));
+    expect(screen.getByTestId('menu-ai-tag').getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(screen.getByTestId('menu-ai-tag'));
+    expect(apiMock.aiTagImage).toHaveBeenCalledTimes(2);
+
     releases[0](ok(['工作记录']));
     releases[1](ok(['空压机']));
-    await waitFor(() => expect(screen.queryByTestId('grid-ai-tag-loading')).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId('ai-batch-progress')).toBeNull());
+    expect(useAppStore.getState().aiBatchProgress).toBeNull();
   });
 });
