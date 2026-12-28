@@ -354,13 +354,14 @@ describe('批次2 G7 状态栏', () => {
     render(<AppLayout />);
     const api = (window as unknown as { api: PhotoTagApi }).api;
     expect(screen.getByPlaceholderText('搜索文件名')).toBeTruthy();
+    // 标签筛选收进漏斗图标弹层，常用标签与 AND/OR 都在弹层里，不占常驻行
+    expect(screen.queryByRole('group', { name: '常用标签' })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: '收起筛选工具条' }));
     expect(screen.queryByPlaceholderText('搜索文件名')).toBeNull();
-    // 标签那一行必须留着：收起的是工具条，不是整个筛选能力。
-    // 「常用标签」已撤掉可见文字（用户：默认认得这些胶囊就是标签），只作这一行的无障碍名保留
-    expect(screen.getByRole('group', { name: '常用标签' })).toBeTruthy();
-    expect(screen.queryByText('常用标签')).toBeNull();
+    expect(screen.queryByRole('button', { name: '标签筛选' })).toBeNull();
+    // 展开箭头常驻，才能把工具条点回来
+    expect(screen.getByRole('button', { name: '展开筛选工具条' })).toBeTruthy();
     expect(
       vi
         .mocked(api.setPrefs)
@@ -370,6 +371,8 @@ describe('批次2 G7 状态栏', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '展开筛选工具条' }));
     expect(screen.getByPlaceholderText('搜索文件名')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '标签筛选' }));
+    expect(screen.getByRole('group', { name: '常用标签' })).toBeTruthy();
   });
 
   it('超长路径只省略中段，头尾仍可读', () => {
