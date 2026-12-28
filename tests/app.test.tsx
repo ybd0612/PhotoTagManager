@@ -354,12 +354,15 @@ describe('批次2 G7 状态栏', () => {
     render(<AppLayout />);
     const api = (window as unknown as { api: PhotoTagApi }).api;
     expect(screen.getByPlaceholderText('搜索文件名')).toBeTruthy();
-    // 标签筛选收进漏斗图标弹层，常用标签与 AND/OR 都在弹层里，不占常驻行
-    expect(screen.queryByRole('group', { name: '常用标签' })).toBeNull();
+    // 标签常驻第二行；AND/OR 条件图标常驻主行
+    expect(screen.getByRole('group', { name: '常用标签' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '同时包含' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '任一包含' })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: '收起筛选工具条' }));
     expect(screen.queryByPlaceholderText('搜索文件名')).toBeNull();
-    expect(screen.queryByRole('button', { name: '标签筛选' })).toBeNull();
+    expect(screen.queryByRole('group', { name: '常用标签' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '同时包含' })).toBeNull();
     // 展开箭头常驻，才能把工具条点回来
     expect(screen.getByRole('button', { name: '展开筛选工具条' })).toBeTruthy();
     expect(
@@ -371,8 +374,18 @@ describe('批次2 G7 状态栏', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '展开筛选工具条' }));
     expect(screen.getByPlaceholderText('搜索文件名')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '标签筛选' }));
     expect(screen.getByRole('group', { name: '常用标签' })).toBeTruthy();
+  });
+
+  it('AND/OR 条件用图标放在主行，点选切换筛选模式', () => {
+    seedGallery('截图');
+    render(<AppLayout />);
+    const andBtn = screen.getByRole('button', { name: '同时包含' });
+    const orBtn = screen.getByRole('button', { name: '任一包含' });
+    expect(andBtn.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(orBtn);
+    expect(orBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(useAppStore.getState().tagFilter.mode).toBe('OR');
   });
 
   it('超长路径只省略中段，头尾仍可读', () => {
