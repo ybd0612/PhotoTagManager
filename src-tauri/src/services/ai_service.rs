@@ -31,15 +31,13 @@ const MAX_TAGS: usize = 5;
 /// 最终都按「英文逗号分隔、只输出标签」回传，避免模型夹带解释把解析打挂。
 pub const SYSTEM_TAG_PROMPT: &str = "你是图片标签提取器。必须严格遵守输出格式：只输出标签本身，1～5 个，用英文逗号分隔；只保留强相关、高置信度的短名词或名词短语，不强行凑数。禁止输出任何解释、编号、分类标题、引号、代码块、Markdown 或其他文字；若无法识别，输出空字符串。";
 
-/// 用户可在「标签管理」文本域里修改的提示词默认值（用户原话）
-pub const DEFAULT_USER_TAG_PROMPT: &str = r#"你是图片标签提取器。
-要求：
-1. 输出标签数量：1～5 个，只保留强相关、高置信度的标签，不要强行凑数。
-2. 标签为短名词/名词短语，英文逗号分隔，只输出标签，无其他文字。
-3. 优先级：场景载体 > 核心主体 > 类别 > 行为。
-4. 粒度：优先大类；禁止颜色、人名、时间、细碎细节、形容词。
-5. 相关性弱、可有可无的内容，不要作为标签。
-6. 禁止输出解释、分类标题、长句。
+/// 用户可在「标签管理」文本域里修改的提示词默认值。
+/// 只放「怎么挑标签」的语义规则与参考风格；输出格式/数量/禁止解释由 SYSTEM_TAG_PROMPT 固定负责，
+/// 两者分工不重叠，用户怎么改提示词都不会破坏程序解析。
+pub const DEFAULT_USER_TAG_PROMPT: &str = r#"按以下语义规则为图片提取标签：
+1. 优先级：场景载体 > 核心主体 > 类别 > 行为。
+2. 粒度：优先大类；禁止颜色、人名、时间、细碎细节、形容词。
+3. 相关性弱、可有可无的内容，不要作为标签。
 参考风格：
 群聊截图 → 工作记录,群聊截图,空压机,MQTT,调试
 展品照片 → 博物馆,展柜,手工艺品,展品,相框
@@ -534,6 +532,27 @@ mod tests {
             fallback["messages"][1]["content"][0]["text"],
             DEFAULT_USER_TAG_PROMPT
         );
+    }
+
+    #[test]
+    fn system_and_user_prompts_do_not_overlap_on_output_format() {
+        // 系统提示词独占输出格式契约，用户提示词只管语义规则与参考风格；
+        // 一旦把格式/数量约束写进用户提示词，用户改写时就会与固定系统提示词打架。
+        assert!(SYSTEM_TAG_PROMPT.contains("英文逗号分隔"));
+        assert!(SYSTEM_TAG_PROMPT.contains("1～5 个"));
+        assert!(DEFAULT_USER_TAG_PROMPT.contains("优先级"));
+        assert!(DEFAULT_USER_TAG_PROMPT.contains("参考风格"));
+        for format_clause in [
+            "你是图片标签提取器",
+            "英文逗号分隔",
+            "1～5 个",
+            "禁止输出解释",
+        ] {
+            assert!(
+                !DEFAULT_USER_TAG_PROMPT.contains(format_clause),
+                "用户提示词不该重复系统提示词的格式约束：{format_clause}"
+            );
+        }
     }
 
     #[test]
