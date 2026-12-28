@@ -168,6 +168,22 @@ export interface AiTestResult {
   message: string;
 }
 
+/**
+ * AI 自动标签化配置（settings.json 的 aiTag 段）。
+ * systemPrompt 由程序固定、只读展示、不落盘；userPrompt 可由用户在「标签管理」文本域修改。
+ */
+export interface AiTagSettings {
+  userPrompt: string;
+  systemPrompt: string;
+  defaultUserPrompt: string;
+}
+
+export const DEFAULT_AI_TAG_SETTINGS: AiTagSettings = {
+  userPrompt: '',
+  systemPrompt: '',
+  defaultUserPrompt: '',
+};
+
 /** IPC 统一响应信封 */
 export type IpcResult<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
 
@@ -263,6 +279,10 @@ export interface PhotoTagApi {
   aiSaveSettings(settings: AiSettings): Promise<IpcResult<AiSettings>>;
   aiListModels(baseUrl: string, apiKey: string): Promise<IpcResult<string[]>>;
   aiTestApi(baseUrl: string, apiKey: string, model: string): Promise<IpcResult<AiTestResult>>;
+  // AI 自动标签化（「标签管理」分区 + 图片详情 AI 打标签按钮）
+  aiTagGetSettings(): Promise<IpcResult<AiTagSettings>>;
+  aiTagSaveSettings(settings: AiTagSettings): Promise<IpcResult<AiTagSettings>>;
+  aiTagImage(absPath: string): Promise<IpcResult<string[]>>;
   // 窗口控制：右上角三个按钮由渲染层自绘（系统的画在网页之上，预览遮不住、对话框也压不住）
   windowMinimize(): Promise<IpcResult<void>>;
   windowToggleMaximize(): Promise<IpcResult<void>>;

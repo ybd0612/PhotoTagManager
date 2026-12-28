@@ -334,8 +334,8 @@ fn plan_thumb_dims(w: u32, h: u32, orientation: u32) -> (u32, u32) {
     }
 }
 
-/// 受限解码：超宽高或超分配的图直接放弃，避免瞬时内存尖峰
-fn decode_limited(path: &Path) -> Option<image::DynamicImage> {
+/// 受限解码：超宽高或超分配的图直接放弃，避免瞬时内存尖峰（AI 打标签编码图片时复用）
+pub(crate) fn decode_limited(path: &Path) -> Option<image::DynamicImage> {
     let mut reader = image::ImageReader::open(path)
         .ok()?
         .with_guessed_format()
@@ -349,7 +349,7 @@ fn decode_limited(path: &Path) -> Option<image::DynamicImage> {
     reader.decode().ok()
 }
 
-fn read_orientation(path: &Path) -> Option<u32> {
+pub(crate) fn read_orientation(path: &Path) -> Option<u32> {
     use exif::{In, Reader, Tag, Value};
     let file = fs::File::open(path).ok()?;
     let mut reader = std::io::BufReader::new(file);
@@ -366,7 +366,7 @@ fn read_orientation(path: &Path) -> Option<u32> {
 /// EXIF Orientation 1–8 → 像素变换。
 /// 注意 image 的 rotate90/270 是**顺时针**方向；5/7 是转置类，必须先旋转再水平翻转
 /// （顺序反了会变成 7/5 的结果，竖图会歪）。
-fn apply_orientation(img: image::DynamicImage, orientation: u32) -> image::DynamicImage {
+pub(crate) fn apply_orientation(img: image::DynamicImage, orientation: u32) -> image::DynamicImage {
     match orientation {
         2 => img.fliph(),
         3 => img.rotate180(),

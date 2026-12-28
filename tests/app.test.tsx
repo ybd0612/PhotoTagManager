@@ -112,6 +112,15 @@ function createMockApi(): PhotoTagApi {
       ok: true as const,
       data: { ok: true, latencyMs: 0, message: '调用成功' },
     })),
+    aiTagGetSettings: vi.fn(async () => ({
+      ok: true as const,
+      data: { userPrompt: '', systemPrompt: '', defaultUserPrompt: '' },
+    })),
+    aiTagSaveSettings: vi.fn(async (s: { userPrompt: string; systemPrompt: string; defaultUserPrompt: string }) => ({
+      ok: true as const,
+      data: s,
+    })),
+    aiTagImage: vi.fn(async () => ({ ok: true as const, data: [] as string[] })),
     windowMinimize: vi.fn(async () => ({ ok: true as const, data: undefined })),
     windowToggleMaximize: vi.fn(async () => ({ ok: true as const, data: undefined })),
     windowClose: vi.fn(async () => ({ ok: true as const, data: undefined })),

@@ -21,6 +21,7 @@ import Typography from '@mui/material/Typography';
 import { sanitizeProxyRules } from '../../../shared/proxyRule';
 import { AboutUpdatePane } from './AboutUpdatePane';
 import { AiSettingsPane } from './AiSettingsPane';
+import { AiTagSettingsPane } from './AiTagSettingsPane';
 import { Hint } from '../Hint';
 import { useAppStore } from '../../store/useAppStore';
 import { SHORTCUTS } from '../../utils/shortcuts';
@@ -175,7 +176,7 @@ export function SettingsDialog({
   open: boolean;
   onClose: () => void;
   /** 打开时停在哪个分区；全局 `?` 用它直接把对话框开到「快捷键」上 */
-  initialTab?: 'general' | 'shortcuts' | 'ai' | 'about';
+  initialTab?: 'general' | 'shortcuts' | 'ai' | 'ai-tag' | 'about';
   /** 「关于与更新」分区就地用的更新控制器，由 AppLayout 挂载的唯一一份传入 */
   update: UpdateController;
 }): JSX.Element {
@@ -193,6 +194,7 @@ export function SettingsDialog({
         <Tab value="general" label="常规" />
         <Tab value="shortcuts" label="快捷键" />
         <Tab value="ai" label="AI 模型" />
+        <Tab value="ai-tag" label="标签管理" />
         <Tab value="about" label="关于与更新" />
       </Tabs>
       {/* 批次1 之前只有两行说明，看起来像半成品；给最小高度让分区站得住 */}
@@ -203,6 +205,8 @@ export function SettingsDialog({
           <ShortcutPane />
         ) : tab === 'ai' ? (
           <AiSettingsPane />
+        ) : tab === 'ai-tag' ? (
+          <AiTagSettingsPane />
         ) : (
           <AboutUpdatePane update={update} />
         )}

@@ -822,6 +822,101 @@ pub async fn ai_test_api(
     }
 }
 
+// ───────────────────────────── AI 自动标签化 ─────────────────────────────
+
+/// 读回「标签管理」分区配置：系统提示词固定由程序给，用户提示词空时回填默认值
+#[tauri::command]
+pub fn ai_tag_get_settings(state: State<'_, AppState>) -> CmdResult<AiTagSettings> {
+    let user_prompt = state
+        .prefs
+        .get()
+        .ai_tag
+        .map(|t| t.user_prompt)
+        .unwrap_or_default();
+    okv(AiTagSettings {
+        user_prompt: if user_prompt.trim().is_empty() {
+            ai_service::DEFAULT_USER_TAG_PROMPT.to_string()
+        } else {
+            user_prompt
+        },
+        system_prompt: ai_service::SYSTEM_TAG_PROMPT.to_string(),
+        default_user_prompt: ai_service::DEFAULT_USER_TAG_PROMPT.to_string(),
+    })
+}
+
+/// 保存「标签管理」的用户提示词；system_prompt 一律忽略前端传值、由程序固定
+#[tauri::command]
+pub async fn ai_tag_save_settings(
+    settings: AiTagSettings,
+    state: State<'_, AppState>,
+) -> CmdResult<AiTagSettings> {
+    let user_prompt = settings.user_prompt.trim().to_string();
+    if user_prompt.chars().count() > 8000 {
+        return errv("INVALID_INPUT", "提示词不能超过 8000 字");
+    }
+    let user_prompt = if user_prompt.is_empty() {
+        ai_service::DEFAULT_USER_TAG_PROMPT.to_string()
+    } else {
+        user_prompt
+    };
+    let prefs = state.prefs.clone();
+    let next = AiTagSettings {
+        user_prompt: user_prompt.clone(),
+        system_prompt: ai_service::SYSTEM_TAG_PROMPT.to_string(),
+        default_user_prompt: ai_service::DEFAULT_USER_TAG_PROMPT.to_string(),
+    };
+    let write = tauri::async_runtime::spawn_blocking(move || {
+        let mut all = prefs.get();
+        all.ai_tag = Some(AiTagSettings {
+            user_prompt,
+            system_prompt: String::new(),
+            default_user_prompt: String::new(),
+        });
+        prefs.set(all)
+    })
+    .await;
+    match write {
+        Ok(Ok(())) => okv(next),
+        Ok(Err(e)) => map_err(PtmError::Io(e)),
+        Err(e) => blocking_err("保存 AI 标签设置失败", e),
+    }
+}
+
+/// AI 自动打标签：用「AI 模型」里配的端点与模型 + 「标签管理」的用户提示词，
+/// 把当前图片发视觉模型提取标签。只返回建议标签，绝不写盘——由用户确认后才写 XMP。
+#[tauri::command]
+pub async fn ai_tag_image(abs_path: String, state: State<'_, AppState>) -> CmdResult<Vec<String>> {
+    if !is_inside_root(&abs_path, &state.root_paths()) {
+        return errv("OUTSIDE_ROOT", "不在任何已添加的根目录内，已拒绝");
+    }
+    let all = state.prefs.get();
+    let ai = all.ai.unwrap_or_default();
+    if ai.base_url.trim().is_empty() || ai.model.trim().is_empty() {
+        return errv(
+            "AI_NOT_CONFIGURED",
+            "请先在「设置 → AI 模型」中填写 API 地址与模型名并保存",
+        );
+    }
+    let user_prompt = all
+        .ai_tag
+        .map(|t| t.user_prompt)
+        .unwrap_or_else(|| ai_service::DEFAULT_USER_TAG_PROMPT.to_string());
+    let proxy = all.ui.unwrap_or_default().proxy_rules;
+    match ai_service::generate_tags(
+        &ai.base_url,
+        &ai.api_key,
+        &ai.model,
+        &proxy,
+        &abs_path,
+        &user_prompt,
+    )
+    .await
+    {
+        Ok(tags) => okv(tags),
+        Err(e) => errv("AI_REQUEST_FAILED", e),
+    }
+}
+
 // ───────────────────────────── 调试 / 更新 ─────────────────────────────
 
 #[tauri::command]
@@ -887,6 +982,9 @@ pub fn build_handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 's
         ai_save_settings,
         ai_list_models,
         ai_test_api,
+        ai_tag_get_settings,
+        ai_tag_save_settings,
+        ai_tag_image,
         app_get_user_data,
         update_check,
         update_download,

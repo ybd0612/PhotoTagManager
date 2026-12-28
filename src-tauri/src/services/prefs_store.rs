@@ -9,7 +9,7 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 
-use crate::shared::types::{AiSettings, UiPrefs};
+use crate::shared::types::{AiSettings, AiTagSettings, UiPrefs};
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -18,6 +18,8 @@ pub struct Settings {
     pub ui: Option<UiPrefs>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ai: Option<AiSettings>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ai_tag: Option<AiTagSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window: Option<serde_json::Value>,
     #[serde(flatten)]

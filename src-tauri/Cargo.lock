@@ -2800,6 +2800,7 @@ dependencies = [
 name = "photo-tag-manager"
 version = "0.1.6"
 dependencies = [
+ "base64 0.23.1",
  "crc32fast",
  "filetime",
  "image",

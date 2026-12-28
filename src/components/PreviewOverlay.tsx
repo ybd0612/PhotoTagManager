@@ -1,9 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Box, Button, Chip, IconButton, InputAdornment, Stack, TextField, Tooltip, Typography } from '@mui/material';
+import {
+  Box,
+  Button,
+  Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  IconButton,
+  InputAdornment,
+  Stack,
+  TextField,
+  Tooltip,
+  Typography,
+} from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import AddIcon from '@mui/icons-material/Add';
+import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
 import FolderOpenIcon from '@mui/icons-material/FolderOpen';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import { call, getApi, toFileUrl } from '../api';
@@ -40,6 +55,9 @@ export function PreviewOverlay(): JSX.Element | null {
   const [infoError, setInfoError] = useState(false);
   const [imageError, setImageError] = useState(false);
   const [newTag, setNewTag] = useState('');
+  /** AI 打标签：请求中标记 + 待用户确认的建议标签（未确认绝不写 XMP） */
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiSuggestion, setAiSuggestion] = useState<{ absPath: string; tags: string[] } | null>(null);
   // 长图查看：缩放（0.5~5，光标为中心）+ 拖动平移；ref 镜像避免闭包
   const [zoom, setZoomState] = useState(1);
   const [offset, setOffsetState] = useState({ x: 0, y: 0 });
@@ -90,9 +108,11 @@ export function PreviewOverlay(): JSX.Element | null {
     };
   }, [absPath]);
 
-  // 切换图片时重置缩放/平移
+  // 切换图片时重置缩放/平移与待确认的 AI 建议（避免把上一张的建议写进下一张）
   useEffect(() => {
     resetView();
+    setAiSuggestion(null);
+    setNewTag('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [absPath]);
 
@@ -245,6 +265,37 @@ export function PreviewOverlay(): JSX.Element | null {
       tags.filter((t) => t !== tag),
       { remove: [tag] }
     );
+  };
+
+  /** AI 打标签：只取建议，弹确认框；用户点确认才写 XMP，取消不动文件 */
+  const handleAiTag = async (): Promise<void> => {
+    const target = image.absPath;
+    setAiBusy(true);
+    try {
+      const suggested = await call(getApi().aiTagImage(target));
+      // 请求期间可能已翻页或关闭：只给当前这张弹确认
+      if (useAppStore.getState().preview?.image.absPath !== target) return;
+      setAiSuggestion({ absPath: target, tags: suggested });
+    } catch (err) {
+      setSnackbar(err instanceof Error ? err.message : String(err));
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  /** 确认写入：只 add 差量里尚未存在的标签，保留已有标签不动 */
+  const handleConfirmAiTags = (): void => {
+    const suggestion = aiSuggestion;
+    setAiSuggestion(null);
+    if (!suggestion || suggestion.absPath !== image.absPath) return;
+    const current = tagCache.get(image.absPath) ?? image.tags ?? [];
+    const toAdd = suggestion.tags.filter((t) => !current.includes(t));
+    if (toAdd.length === 0) {
+      setSnackbar('建议标签已全部存在，未作改动');
+      return;
+    }
+    void applyWrite([...current, ...toAdd], { add: toAdd });
+    setSnackbar(`已写入 ${toAdd.length} 个 AI 标签`);
   };
 
   return (
@@ -431,51 +482,101 @@ export function PreviewOverlay(): JSX.Element | null {
       {renameDialog}
       {/* 底栏下半：标签编辑（与上半同一块面板，不再各画一条分隔线） */}
       <Box className="shrink-0 px-4 pb-2.5 pt-1" sx={{ bgcolor: overlay.surfaceFaint }}>
-        <Stack direction="row" spacing={1} alignItems="center" className="flex-wrap">
-          <Typography variant="caption" sx={{ color: overlay.mid }}>
-            标签：
-          </Typography>
-          {tags.map((tag) => (
-            <Chip
-              key={tag}
-              label={tag}
+        <Stack direction="row" spacing={1} alignItems="center" className="flex-1">
+          {/* 内层 Stack 自身 flex-1 撑满整行，才能把右侧「AI 打标签」真正推到最右 */}
+          <Stack direction="row" spacing={1} alignItems="center" className="flex-1 flex-wrap" sx={{ minWidth: 0 }}>
+            <Typography variant="caption" sx={{ color: overlay.mid }}>
+              标签：
+            </Typography>
+            {tags.map((tag) => (
+              <Chip
+                key={tag}
+                label={tag}
+                size="small"
+                onDelete={() => handleRemoveTag(tag)}
+                sx={{ bgcolor: overlay.surfaceStrong, color: 'white' }}
+              />
+            ))}
+            <TextField
               size="small"
-              onDelete={() => handleRemoveTag(tag)}
-              sx={{ bgcolor: overlay.surfaceStrong, color: 'white' }}
+              inputRef={tagInputRef}
+              placeholder="输入标签，回车添加"
+              value={newTag}
+              onChange={(e) => setNewTag(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleAddTag();
+              }}
+              sx={{
+                '& .MuiOutlinedInput-root': { color: 'white', bgcolor: overlay.surface },
+                '& .MuiOutlinedInput-notchedOutline': { borderColor: overlay.fieldBorder },
+                // focus 必须肉眼可辨：这块面板整层都是近黑底，只靠主题默认描边看不出光标在哪
+                '& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline': {
+                  borderColor: overlay.focus,
+                  borderWidth: 2,
+                },
+                // 显式 opacity:1：MUI 给 ::placeholder 另压了一层透明度，不写会被二次衰减
+                '& input::placeholder': { color: overlay.fieldPlaceholder, opacity: 1 },
+              }}
+              InputProps={{
+                endAdornment: (
+                  <InputAdornment position="end">
+                    <IconButton size="small" sx={{ color: 'white' }} onClick={handleAddTag}>
+                      <AddIcon fontSize="small" />
+                    </IconButton>
+                  </InputAdornment>
+                ),
+              }}
             />
-          ))}
-          <TextField
-            size="small"
-            inputRef={tagInputRef}
-            placeholder="输入标签，回车添加"
-            value={newTag}
-            onChange={(e) => setNewTag(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') handleAddTag();
-            }}
-            sx={{
-              '& .MuiOutlinedInput-root': { color: 'white', bgcolor: overlay.surface },
-              '& .MuiOutlinedInput-notchedOutline': { borderColor: overlay.fieldBorder },
-              // focus 必须肉眼可辨：这块面板整层都是近黑底，只靠主题默认描边看不出光标在哪
-              '& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline': {
-                borderColor: overlay.focus,
-                borderWidth: 2,
-              },
-              // 显式 opacity:1：MUI 给 ::placeholder 另压了一层透明度，不写会被二次衰减
-              '& input::placeholder': { color: overlay.fieldPlaceholder, opacity: 1 },
-            }}
-            InputProps={{
-              endAdornment: (
-                <InputAdornment position="end">
-                  <IconButton size="small" sx={{ color: 'white' }} onClick={handleAddTag}>
-                    <AddIcon fontSize="small" />
-                  </IconButton>
-                </InputAdornment>
-              ),
-            }}
-          />
+          </Stack>
+          <Tooltip title="调用「AI 模型」中的视觉模型提取建议标签，确认后才写入">
+            <Button
+              data-testid="preview-ai-tag"
+              size="small"
+              variant="outlined"
+              disabled={aiBusy}
+              onClick={() => void handleAiTag()}
+              startIcon={<AutoAwesomeIcon fontSize="small" />}
+              sx={{
+                flexShrink: 0,
+                color: 'white',
+                borderColor: overlay.divider,
+                textTransform: 'none',
+                '&:hover': { borderColor: overlay.mid, bgcolor: overlay.surfaceHover },
+              }}
+            >
+              {aiBusy ? '识别中…' : 'AI 打标签'}
+            </Button>
+          </Tooltip>
         </Stack>
       </Box>
+      {/* AI 建议标签确认框：展示提取结果，用户点「确认写入」才落 XMP，取消不写 */}
+      <Dialog
+        open={aiSuggestion !== null}
+        onClose={() => setAiSuggestion(null)}
+        fullWidth
+        maxWidth="xs"
+        aria-labelledby="ai-tag-confirm-title"
+      >
+        <DialogTitle id="ai-tag-confirm-title">AI 建议标签</DialogTitle>
+        <DialogContent dividers>
+          <Stack spacing={1.5}>
+            <Typography variant="body2">
+              以下是模型为这张图片提取的标签，确认后将写入 XMP；取消不作任何改动。
+            </Typography>
+            <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap data-testid="ai-tag-suggestions">
+              {aiSuggestion?.tags.map((tag) => (
+                <Chip key={tag} size="small" label={tag} color="primary" variant="outlined" />
+              ))}
+            </Stack>
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setAiSuggestion(null)}>取消</Button>
+          <Button variant="contained" data-testid="ai-tag-confirm" onClick={handleConfirmAiTags}>
+            确认写入
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 }

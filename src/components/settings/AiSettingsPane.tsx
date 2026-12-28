@@ -103,10 +103,10 @@ export function AiSettingsPane(): JSX.Element {
   return (
     <Stack spacing={2} data-testid="settings-ai" className="animate__animated animate__fadeIn">
       <Stack direction="row" spacing={0.5} alignItems="center">
-        <Typography variant="subtitle2">OpenAI 兼容接口</Typography>
+        <Typography variant="subtitle2">整体配置（全局共用）</Typography>
         <Hint
           testId="ai-endpoint-hint"
-          text="支持 OpenAI / DeepSeek / Ollama / vLLM 等兼容 /models 与 /chat/completions 的服务；地址一般填到 /v1 这一层。请求由主进程发出，复用「常规」分区的代理；测试只发送一句 ping，不会上传本机照片。"
+          text="这里配置的地址/密钥/模型供全应用所有 AI 功能共用（如「标签管理」的自动打标签）。支持 OpenAI / DeepSeek / Ollama / vLLM 等兼容 /models 与 /chat/completions 的服务；地址一般填到 /v1 这一层。请求由主进程发出，复用「常规」分区的代理；测试只发送一句 ping，不会上传本机照片。"
         />
       </Stack>
 

@@ -1,8 +1,9 @@
 import { create } from 'zustand';
 import { call, getApi } from '../api';
-import { DEFAULT_UI_PREFS, DEFAULT_AI_SETTINGS } from '../../shared/types';
+import { DEFAULT_UI_PREFS, DEFAULT_AI_SETTINGS, DEFAULT_AI_TAG_SETTINGS } from '../../shared/types';
 import type {
   AiSettings,
+  AiTagSettings,
   FolderNode,
   ImageFile,
   RenameFileResult,
@@ -102,6 +103,10 @@ interface AppState {
   aiSettings: AiSettings;
   loadAiSettings(): Promise<void>;
   saveAiSettings(settings: AiSettings): Promise<AiSettings>;
+  /** AI 自动标签化配置（settings.json 的 aiTag 段，启动时读回） */
+  aiTagSettings: AiTagSettings;
+  loadAiTagSettings(): Promise<void>;
+  saveAiTagSettings(settings: AiTagSettings): Promise<AiTagSettings>;
   setReducedMotion(on: boolean): void;
   toggleExifPanel(): void;
   setNameQuery(query: string): void;
@@ -281,6 +286,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   exifPanelExpanded: DEFAULT_UI_PREFS.exifPanelExpanded,
   reducedMotion: DEFAULT_UI_PREFS.reducedMotion,
   aiSettings: DEFAULT_AI_SETTINGS,
+  aiTagSettings: DEFAULT_AI_TAG_SETTINGS,
 
   setNameQuery: (nameQuery) => set({ nameQuery }),
 
@@ -341,6 +347,21 @@ export const useAppStore = create<AppState>((set, get) => ({
   saveAiSettings: async (settings) => {
     const saved = await call(getApi().aiSaveSettings(settings));
     set({ aiSettings: saved });
+    return saved;
+  },
+
+  loadAiTagSettings: async () => {
+    try {
+      const tag = await call(getApi().aiTagGetSettings());
+      set({ aiTagSettings: tag });
+    } catch {
+      // 读不到就用空配置，不能挡住启动
+    }
+  },
+
+  saveAiTagSettings: async (settings) => {
+    const saved = await call(getApi().aiTagSaveSettings(settings));
+    set({ aiTagSettings: saved });
     return saved;
   },
 

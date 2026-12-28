@@ -1,18 +1,49 @@
-//! OpenAI 兼容端点接入（设置页「AI 模型」分区用）。
+//! OpenAI 兼容端点接入（设置页「AI 模型」全局配置 + 「标签管理」自动打标签）。
 //!
 //! 设计约束：
 //! - 请求全部走 Rust 侧 reqwest，不经 WebView fetch：避开自建/本地端点的 CORS 限制，
 //!   并复用「常规」分区设置的网络代理（proxyRules）。
-//! - 只做「拉取模型列表 / 最小调用测试」两件事，不在此处发真实业务请求、
-//!   更不上传本机照片——照片始终不出本机。
+//! - 「AI 模型」分区只做「拉取模型列表 / 最小调用测试」；「标签管理」的 AI 自动打标签
+//!   会把当前图片缩放成 JPEG data URL 发给视觉模型，结果仅返回前端**确认后才写 XMP**。
 //! - 密钥只放进 Authorization 头，绝不写进日志或错误信息（friendly_http_error 不回显响应体）。
 
+use std::path::Path;
 use std::time::{Duration, Instant};
 
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine as _;
 use serde_json::{json, Value};
 
-/// 请求超时：拉模型列表与最小测试都不该长时间卡住界面
+use super::thumbnail_service::{apply_orientation, decode_limited, read_orientation};
+
+/// 文本请求超时：拉模型列表与最小测试都不该长时间卡住界面
 const TIMEOUT: Duration = Duration::from_secs(30);
+/// 视觉打标签超时：图片上传 + 推理比纯文本慢，给足余量但仍避免界面永久转圈
+const VISION_TIMEOUT: Duration = Duration::from_secs(90);
+/// 发给视觉模型的图片最长边：兼顾文字清晰度与 token/流量开销（OpenAI high detail 档为 1568）
+const VISION_MAX_EDGE: u32 = 1568;
+const VISION_JPEG_QUALITY: u8 = 82;
+/// 一次打标签最多保留的标签数（与提示词「1～5 个」一致）
+const MAX_TAGS: usize = 5;
+
+/// 固定系统提示词（不可编辑）：把最终输出钉死成程序可稳定解析的格式。
+/// 用户可编辑的提示词放在 user message 里，两者叠加后无论用户怎么写，
+/// 最终都按「英文逗号分隔、只输出标签」回传，避免模型夹带解释把解析打挂。
+pub const SYSTEM_TAG_PROMPT: &str = "你是图片标签提取器。必须严格遵守输出格式：只输出标签本身，1～5 个，用英文逗号分隔；只保留强相关、高置信度的短名词或名词短语，不强行凑数。禁止输出任何解释、编号、分类标题、引号、代码块、Markdown 或其他文字；若无法识别，输出空字符串。";
+
+/// 用户可在「标签管理」文本域里修改的提示词默认值（用户原话）
+pub const DEFAULT_USER_TAG_PROMPT: &str = r#"你是图片标签提取器。
+要求：
+1. 输出标签数量：1～5 个，只保留强相关、高置信度的标签，不要强行凑数。
+2. 标签为短名词/名词短语，英文逗号分隔，只输出标签，无其他文字。
+3. 优先级：场景载体 > 核心主体 > 类别 > 行为。
+4. 粒度：优先大类；禁止颜色、人名、时间、细碎细节、形容词。
+5. 相关性弱、可有可无的内容，不要作为标签。
+6. 禁止输出解释、分类标题、长句。
+参考风格：
+群聊截图 → 工作记录,群聊截图,空压机,MQTT,调试
+展品照片 → 博物馆,展柜,手工艺品,展品,相框
+车内人像 → 公交车,人像,合影,乘客,车内"#;
 
 /// 规范化用户填的 API 基地址：只放行 http/https，去掉尾部斜杠，拒绝带认证信息的 URL。
 /// 例如 `https://api.openai.com/v1/` → `https://api.openai.com/v1`。
@@ -116,8 +147,11 @@ pub fn friendly_error(raw: &str, status: Option<u16>) -> String {
 }
 
 /// 按「常规」分区的代理规则构造 HTTP 客户端；空规则跟随系统默认代理。
-fn build_client(proxy_rules: &str) -> Result<reqwest::Client, String> {
-    let mut builder = reqwest::Client::builder().timeout(TIMEOUT);
+fn build_client_with_timeout(
+    proxy_rules: &str,
+    timeout: Duration,
+) -> Result<reqwest::Client, String> {
+    let mut builder = reqwest::Client::builder().timeout(timeout);
     let trimmed = proxy_rules.trim();
     if !trimmed.is_empty() {
         let proxy_url = format!("http://{trimmed}");
@@ -127,6 +161,10 @@ fn build_client(proxy_rules: &str) -> Result<reqwest::Client, String> {
     builder
         .build()
         .map_err(|e| format!("创建网络客户端失败：{e}"))
+}
+
+fn build_client(proxy_rules: &str) -> Result<reqwest::Client, String> {
+    build_client_with_timeout(proxy_rules, TIMEOUT)
 }
 
 /// 拉取模型列表：GET `{base}/models`，密钥非空时才带 Bearer（兼容 Ollama 等免鉴权本地服务）。
@@ -195,6 +233,215 @@ pub async fn test_api(
     Ok(started.elapsed().as_millis() as u64)
 }
 
+/// 计算「先缩后转正」时视觉编码的缩放目标 (pre_w, pre_h)。
+/// 与缩略图同一思路：先按旋转后的宽高把最长边压到 VISION_MAX_EDGE，再换回旋转前的宽高，
+/// 保证最终尺寸与「先转正再等比缩放」一致，且避免全图先旋转带来的一次大图内存拷贝。
+fn plan_vision_dims(w: u32, h: u32, orientation: u32) -> (u32, u32) {
+    let rotates = matches!(orientation, 5..=8);
+    let (rot_w, rot_h) = if rotates { (h, w) } else { (w, h) };
+    let (dst_w, dst_h) = if rot_w.max(rot_h) > VISION_MAX_EDGE {
+        let scale = VISION_MAX_EDGE as f64 / rot_w.max(rot_h) as f64;
+        (
+            ((rot_w as f64 * scale).round() as u32).max(1),
+            ((rot_h as f64 * scale).round() as u32).max(1),
+        )
+    } else {
+        (rot_w, rot_h)
+    };
+    if rotates {
+        (dst_h, dst_w)
+    } else {
+        (dst_w, dst_h)
+    }
+}
+
+/// 把本机图片编码成 OpenAI vision 的 `data:image/jpeg;base64,...`。
+/// 受限解码 → EXIF 转正 → 长边压到 VISION_MAX_EDGE → JPEG 82，避免把几十 MB 原图直接上传。
+pub fn encode_vision_image(abs_path: &str) -> Result<String, String> {
+    let path = Path::new(abs_path);
+    let ext = path
+        .extension()
+        .and_then(|x| x.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let orientation = if matches!(ext.as_str(), "jpg" | "jpeg") {
+        read_orientation(path).unwrap_or(1)
+    } else {
+        1
+    };
+    let img = decode_limited(path)
+        .ok_or_else(|| "无法解码该图片，可能文件已损坏或格式不受支持".to_string())?;
+    let (pre_w, pre_h) = plan_vision_dims(img.width(), img.height(), orientation);
+    let rgb = img.into_rgb8();
+    let scaled: image::RgbImage = if (rgb.width(), rgb.height()) != (pre_w, pre_h) {
+        image::imageops::thumbnail(&rgb, pre_w, pre_h)
+    } else {
+        rgb
+    };
+    let scaled = apply_orientation(image::DynamicImage::ImageRgb8(scaled), orientation).into_rgb8();
+    let mut out: Vec<u8> = Vec::new();
+    let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, VISION_JPEG_QUALITY);
+    enc.encode(
+        scaled.as_raw(),
+        scaled.width(),
+        scaled.height(),
+        image::ExtendedColorType::Rgb8,
+    )
+    .map_err(|e| format!("编码图片失败：{e}"))?;
+    Ok(format!("data:image/jpeg;base64,{}", BASE64.encode(&out)))
+}
+
+/// 构造视觉打标签的 chat/completions 请求体：系统提示词钉死输出格式，用户提示词承载业务规则，
+/// 图片走标准 OpenAI `image_url` data URL（兼容 Ollama / vLLM / DeepSeek 等）。
+pub fn build_vision_payload(model: &str, user_prompt: &str, image_data_url: &str) -> Value {
+    let user_text = if user_prompt.trim().is_empty() {
+        DEFAULT_USER_TAG_PROMPT
+    } else {
+        user_prompt.trim()
+    };
+    json!({
+        "model": model,
+        "messages": [
+            { "role": "system", "content": SYSTEM_TAG_PROMPT },
+            { "role": "user", "content": [
+                { "type": "text", "text": user_text },
+                { "type": "image_url", "image_url": { "url": image_data_url } }
+            ]}
+        ],
+        "temperature": 0,
+        "max_tokens": 200,
+        "stream": false
+    })
+}
+
+/// 从 `/chat/completions` 响应里取 `choices[0].message.content`；兼容字符串与数组块两种形态。
+fn extract_message_content(body: &Value) -> Option<String> {
+    let content = body
+        .get("choices")?
+        .as_array()?
+        .first()?
+        .get("message")?
+        .get("content")?;
+    match content {
+        Value::String(s) => Some(s.clone()),
+        Value::Array(parts) => Some(
+            parts
+                .iter()
+                .filter_map(|p| p.get("text").and_then(Value::as_str))
+                .collect::<Vec<_>>()
+                .join(""),
+        ),
+        _ => None,
+    }
+}
+
+/// 清洗单个标签：去掉编号前缀、包裹引号、代码块围栏与尾部标点，过滤过长片段。
+fn clean_tag(raw: &str) -> Option<String> {
+    let mut s = raw.trim().trim_start_matches('`').trim();
+    // 去掉 "1. " / "1、" / "- " 这类编号或列表符
+    if let Some(rest) = s.strip_prefix("- ") {
+        s = rest.trim();
+    } else {
+        let digits: String = s.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if !digits.is_empty() {
+            let rest = &s[digits.len()..];
+            for sep in [". ", "、", ".", "）", ")"] {
+                if let Some(after) = rest.strip_prefix(sep) {
+                    s = after.trim();
+                    break;
+                }
+            }
+        }
+    }
+    s = s.trim_matches(|c| {
+        matches!(
+            c,
+            '`' | '"' | '\'' | '「' | '」' | '。' | '.' | '；' | ';' | ' '
+        )
+    });
+    if s.is_empty() || s.chars().count() > 32 {
+        return None;
+    }
+    // 夹带解释或标题的整句不当标签
+    if s.contains('：') || s.contains(':') || s.contains('，') || s.contains(',') {
+        return None;
+    }
+    Some(s.to_string())
+}
+
+/// 解析模型返回的标签串：兼容中英文逗号/换行/分号分隔、代码块、编号列表，去重保序，最多 5 个。
+pub fn parse_tag_response(body: &Value) -> Vec<String> {
+    let Some(content) = extract_message_content(body) else {
+        return Vec::new();
+    };
+    let mut tags: Vec<String> = Vec::new();
+    for part in content.split([',', '，', '、', '\n', '\r', ';']) {
+        if let Some(tag) = clean_tag(part) {
+            if !tags.contains(&tag) {
+                tags.push(tag);
+            }
+            if tags.len() >= MAX_TAGS {
+                break;
+            }
+        }
+    }
+    tags
+}
+
+/// AI 自动打标签：读本机图片 → 缩放编码 → POST `{base}/chat/completions` → 解析标签列表。
+/// 只返回建议标签给前端确认，绝不在此处写 XMP（写入由用户确认后走 tags_write_image）。
+pub async fn generate_tags(
+    base: &str,
+    api_key: &str,
+    model: &str,
+    proxy_rules: &str,
+    abs_path: &str,
+    user_prompt: &str,
+) -> Result<Vec<String>, String> {
+    let base = normalize_base_url(base)?;
+    let model = model.trim();
+    if model.is_empty() {
+        return Err("请先在「AI 模型」中选择或填写模型名".into());
+    }
+    // 编码是纯 CPU / 磁盘操作，放到阻塞线程池，别占住 async runtime
+    let image_data_url = {
+        let path = abs_path.to_string();
+        tauri::async_runtime::spawn_blocking(move || encode_vision_image(&path))
+            .await
+            .map_err(|e| format!("图片处理失败：{e}"))??
+    };
+    let client = build_client_with_timeout(proxy_rules, VISION_TIMEOUT)?;
+    let url = join_endpoint(&base, "chat/completions");
+    let payload = build_vision_payload(model, user_prompt, &image_data_url);
+    let mut req = client.post(&url).json(&payload);
+    if !api_key.trim().is_empty() {
+        req = req.bearer_auth(api_key.trim());
+    }
+    let resp = req
+        .send()
+        .await
+        .map_err(|e| friendly_error(&e.to_string(), None))?;
+    let status = resp.status().as_u16();
+    if !resp.status().is_success() {
+        if status == 400 {
+            return Err("请求被拒绝（400）：当前模型可能不支持图片识别，请在「AI 模型」中换用视觉模型（如 gpt-4o、qwen-vl），并确认地址填到 /v1。".into());
+        }
+        return Err(friendly_error("", Some(status)));
+    }
+    let body: Value = resp
+        .json()
+        .await
+        .map_err(|e| friendly_error(&e.to_string(), None))?;
+    if body.get("error").is_some() {
+        return Err("接口返回了 error 字段，请检查密钥、模型名与服务商状态。".into());
+    }
+    let tags = parse_tag_response(&body);
+    if tags.is_empty() {
+        return Err("模型没有返回可识别的标签，请换一张图片或调整提示词后重试。".into());
+    }
+    Ok(tags)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -258,5 +505,67 @@ mod tests {
         assert!(friendly_error("", Some(404)).contains("/v1"));
         assert!(friendly_error("error sending request", None).contains("连不上"));
         assert!(!friendly_error("sk-secret-123456", None).contains("sk-secret-123456"));
+    }
+
+    #[test]
+    fn plan_vision_dims_scales_longest_edge_and_respects_orientation() {
+        // 横图 4000x3000 → 1568x1176
+        assert_eq!(plan_vision_dims(4000, 3000, 1), (1568, 1176));
+        // 旋转类 orientation=6：先按转正后 3000x4000 缩放得 1176x1568，再换回 (1568, 1176)
+        assert_eq!(plan_vision_dims(4000, 3000, 6), (1568, 1176));
+        // 小图不放大
+        assert_eq!(plan_vision_dims(800, 600, 1), (800, 600));
+    }
+
+    #[test]
+    fn build_vision_payload_pins_system_prompt_and_uses_data_url() {
+        let body = build_vision_payload("gpt-4o", "自定义提示词", "data:image/jpeg;base64,AAAA");
+        assert_eq!(body["model"], "gpt-4o");
+        assert_eq!(body["messages"][0]["role"], "system");
+        assert_eq!(body["messages"][0]["content"], SYSTEM_TAG_PROMPT);
+        let user = &body["messages"][1]["content"];
+        assert_eq!(user[0]["type"], "text");
+        assert_eq!(user[0]["text"], "自定义提示词");
+        assert_eq!(user[1]["type"], "image_url");
+        assert_eq!(user[1]["image_url"]["url"], "data:image/jpeg;base64,AAAA");
+        // 用户提示词留空时兜底到默认提示词，避免模型自由发挥
+        let fallback = build_vision_payload("gpt-4o", "   ", "data:image/jpeg;base64,AAAA");
+        assert_eq!(
+            fallback["messages"][1]["content"][0]["text"],
+            DEFAULT_USER_TAG_PROMPT
+        );
+    }
+
+    #[test]
+    fn parse_tag_response_cleans_formats_dedups_and_caps_at_five() {
+        let body = json!({
+            "choices": [{ "message": { "content": "```\n1. 工作记录, 群聊截图、空压机，MQTT;调试\n2. 工作记录\n「相框」\n```" } }]
+        });
+        assert_eq!(
+            parse_tag_response(&body),
+            vec!["工作记录", "群聊截图", "空压机", "MQTT", "调试"]
+        );
+        // 数组形态的 content（部分网关）
+        let array_body = json!({
+            "choices": [{ "message": { "content": [{ "type": "text", "text": "博物馆,展柜,展品" }] } }]
+        });
+        assert_eq!(
+            parse_tag_response(&array_body),
+            vec!["博物馆", "展柜", "展品"]
+        );
+        // 空响应不含标签
+        assert!(
+            parse_tag_response(&json!({ "choices": [{ "message": { "content": "" } }] }))
+                .is_empty()
+        );
+        assert!(parse_tag_response(&json!({})).is_empty());
+    }
+
+    #[test]
+    fn clean_tag_rejects_explanatory_sentences() {
+        assert_eq!(clean_tag("  空压机  "), Some("空压机".into()));
+        assert_eq!(clean_tag("「群聊截图」"), Some("群聊截图".into()));
+        assert_eq!(clean_tag("说明：这是截图"), None);
+        assert_eq!(clean_tag(""), None);
     }
 }

@@ -298,6 +298,19 @@ pub struct AiSettings {
     pub model: String,
 }
 
+/// AI 自动标签化配置（settings.json 的 aiTag 段）。
+/// `system_prompt` 与 `default_user_prompt` 由程序固定，随 IPC 返回给界面只读展示/恢复默认，
+/// 不落盘、也不接受前端覆盖，保证界面看到的与实际发给模型的是同一份。
+#[derive(Debug, Serialize, Deserialize, Clone, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AiTagSettings {
+    pub user_prompt: String,
+    #[serde(skip_serializing)]
+    pub system_prompt: String,
+    #[serde(skip_serializing)]
+    pub default_user_prompt: String,
+}
+
 /// 最小调用测试的返回结果
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
