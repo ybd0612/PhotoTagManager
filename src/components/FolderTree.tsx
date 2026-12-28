@@ -1,10 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Box, Chip, Divider, IconButton, ListSubheader, Menu, MenuItem, Typography } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
-import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
-import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
-import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import DriveFileRenameOutlineIcon from '@mui/icons-material/DriveFileRenameOutline';
 import FolderIcon from '@mui/icons-material/Folder';
 import FolderOpenIcon from '@mui/icons-material/FolderOpen';
@@ -14,7 +11,7 @@ import { call, getApi } from '../api';
 import { rootKey, useAppStore } from '../store/useAppStore';
 import { startScan } from '../hooks/useScan';
 import { buildTreeRows, listHiddenUnder, type TreeRow } from '../utils/treeRows';
-import { moveRootByOffset, reorderRootsByDrop, sameOrder, type DropPosition } from '../utils/rootOrder';
+import { reorderRootsByDrop, sameOrder, type DropPosition } from '../utils/rootOrder';
 import type { RootActions } from '../hooks/useRootActions';
 
 /**
@@ -23,12 +20,13 @@ import type { RootActions } from '../hooks/useRootActions';
  * - 展开态与隐藏集一律以 rootKey(rootId, relPath) 为键，按根分桶不互串
  * - 隐藏与恢复全部在右键菜单里：树不显示隐藏目录（没有查看开关），右键某行就列出它子树内的隐藏项
  * - 添加根目录与重新扫描都在目录行右键菜单中；重新扫描作用于右键行所属的根
- * - 右键菜单按行类型渲染，不给点不到的灰项：根行没有「隐藏文件夹」，目录行没有「改别名」「删除根目录」
+ * - 右键菜单按行类型渲染，不给点不到的灰项：根行没有「隐藏文件夹」，目录行没有「隐藏文件夹」外的根专属项
+ * - 顺序调整只靠拖拽（根行右键不再有「上移/下移」），改名只靠行内图标（菜单不再有「改别名」），
+ *   删除只留在右键菜单（行内不再有删除图标）
  * - 「取消隐藏」按子树实际隐藏项渲染：0 项整块不出现（旧版是永久灰掉的哑项——能右键到的行必然不在
  *   隐藏集里）、1 项单行、≥2 项平铺成「全部恢复（N）」+ 逐项
  * - 根目录可拖拽排序（只排顶层根，子目录随根整体搬家）：HTML5 draggable，落点按指针在目标行的
  *   上/下半区决定插前还是插后，行缘画插入指示线；子目录行不可拖、也不接受落点（排序只作用于根）
- * - 拖拽对键盘用户不可用，根行右键补「上移/下移」等价入口，与菜单里其它可达项保持一致
  */
 export function FolderTree({ rootActions }: { rootActions: RootActions }): JSX.Element {
   const roots = useAppStore((s) => s.roots);
@@ -52,6 +50,8 @@ export function FolderTree({ rootActions }: { rootActions: RootActions }): JSX.E
     rootId: string;
     relPath: string;
     isRoot: boolean;
+    /** 空白处右键：没有对应行，只给「添加目录」一个动作，不渲染其它菜单项 */
+    blank: boolean;
     mouseX: number;
     mouseY: number;
   } | null>(null);
@@ -87,14 +87,8 @@ export function FolderTree({ rootActions }: { rootActions: RootActions }): JSX.E
 
   /** 右键那行的子树内被单独隐藏的目录（浅→深）；决定菜单里「取消隐藏」这一区怎么渲染 */
   const unhideTargets = useMemo(
-    () => (menu === null ? [] : listHiddenUnder(hiddenSet, menu.rootId, menu.relPath)),
+    () => (menu === null || menu.blank ? [] : listHiddenUnder(hiddenSet, menu.rootId, menu.relPath)),
     [menu, hiddenSet]
-  );
-
-  /** 右键行在根列表里的位置：上移/下移据此判断是否已到边界（边界项给 disabled，不给点不到的动作） */
-  const menuRootIndex = useMemo(
-    () => (menu === null ? -1 : roots.findIndex((root) => root.id === menu.rootId)),
-    [menu, roots]
   );
 
   const toggleExpand = (key: string): void => {
@@ -208,19 +202,18 @@ export function FolderTree({ rootActions }: { rootActions: RootActions }): JSX.E
     }
   };
 
-  const handleMenuAction = (action: 'add' | 'open' | 'hide' | 'rescan' | 'rename' | 'remove'): void => {
+  const handleMenuAction = (action: 'add' | 'open' | 'hide' | 'rescan' | 'remove'): void => {
     const target = menu;
     setMenu(null);
     if (action === 'add') {
       void rootActions.addRoot();
       return;
     }
-    if (!target) return;
+    if (!target || target.blank) return;
     const root = rootById.get(target.rootId);
     if (!root) return;
     if (action === 'open') void handleOpenInExplorer(target.rootId, target.relPath);
     else if (action === 'hide') void handleHide(target.rootId, target.relPath);
-    else if (action === 'rename') rootActions.openRename(root);
     else if (action === 'remove') rootActions.openRemove(root);
     // 树上点到哪个根就重扫哪个根，不必先把选中切过去
     else void startScan(root);
@@ -297,12 +290,6 @@ export function FolderTree({ rootActions }: { rootActions: RootActions }): JSX.E
     setDropHint(null);
   };
 
-  /** 菜单里的上移/下移：拖拽的键盘等价物，边界位返回原顺序，这里自然无操作 */
-  const handleMoveRoot = async (rootId: string, delta: -1 | 1): Promise<void> => {
-    setMenu(null);
-    await applyRootOrder(moveRootByOffset(roots, rootId, delta));
-  };
-
   /** 菜单里的隐藏项标签：相对右键目录显示，免得列出一串重复的祖先路径 */
   const hiddenItemLabel = (path: string): string =>
     menu === null || menu.relPath === '' ? path : path.slice(menu.relPath.length + 1);
@@ -313,6 +300,18 @@ export function FolderTree({ rootActions }: { rootActions: RootActions }): JSX.E
         role="tree"
         aria-label="图库目录树"
         onKeyDown={handleTreeKeyDown}
+        // 空白处右键也弹菜单，但只有「添加目录」可用（没有对应行，其它操作无作用域）
+        onContextMenu={(e) => {
+          e.preventDefault();
+          setMenu({
+            rootId: '',
+            relPath: '',
+            isRoot: false,
+            blank: true,
+            mouseX: e.clientX,
+            mouseY: e.clientY,
+          });
+        }}
       >
         {rows.length === 0 && (
           <Typography variant="body2" color="text.secondary" className="px-3 py-2">
@@ -332,10 +331,13 @@ export function FolderTree({ rootActions }: { rootActions: RootActions }): JSX.E
             onSelect={() => void handleSelectRow(row)}
             onContextMenu={(e) => {
               e.preventDefault();
+              // 阻止冒泡到 tree 容器的空白右键处理，否则行菜单会被空白菜单覆盖
+              e.stopPropagation();
               setMenu({
                 rootId: row.rootId,
                 relPath: row.relPath,
                 isRoot: row.isRoot,
+                blank: false,
                 mouseX: e.clientX,
                 mouseY: e.clientY,
               });
@@ -343,10 +345,6 @@ export function FolderTree({ rootActions }: { rootActions: RootActions }): JSX.E
             onRename={() => {
               const root = rootById.get(row.rootId);
               if (root) rootActions.openRename(root);
-            }}
-            onRemove={() => {
-              const root = rootById.get(row.rootId);
-              if (root) rootActions.openRemove(root);
             }}
             onDragStart={handleDragStart(row.rootId)}
             onDragOver={handleDragOver(row)}
@@ -370,55 +368,48 @@ export function FolderTree({ rootActions }: { rootActions: RootActions }): JSX.E
           <AddIcon fontSize="small" sx={{ mr: 1 }} />
           添加目录
         </MenuItem>
-        <MenuItem onClick={() => handleMenuAction('open')}>
-          <FolderOpenIcon fontSize="small" sx={{ mr: 1 }} />
-          在资源管理器中打开
-        </MenuItem>
-        {menu !== null && (!menu.isRoot || unhideTargets.length > 0) && (
+        {/* 空白处右键只给「添加目录」一项，其余操作都需要落到具体行上，不渲染灰项 */}
+        {menu !== null && !menu.blank && (
           <>
-            <Divider />
-            {menu !== null && !menu.isRoot && <MenuItem onClick={() => handleMenuAction('hide')}>隐藏文件夹</MenuItem>}
-            {menu !== null && unhideTargets.length === 1 && (
-              <MenuItem onClick={() => void handleUnhide(menu.rootId, unhideTargets[0])}>取消隐藏</MenuItem>
-            )}
-            {menu !== null && unhideTargets.length >= 2 && (
+            <MenuItem onClick={() => handleMenuAction('open')}>
+              <FolderOpenIcon fontSize="small" sx={{ mr: 1 }} />
+              在资源管理器中打开
+            </MenuItem>
+            {(!menu.isRoot || unhideTargets.length > 0) && (
               <>
-                <MenuItem color="primary" onClick={() => void handleUnhideMany(menu.rootId, unhideTargets)}>
-                  全部恢复（{unhideTargets.length} 个）
-                </MenuItem>
-                <ListSubheader component="div" sx={{ lineHeight: '24px', fontSize: 12, fontWeight: 600 }}>
-                  已隐藏
-                </ListSubheader>
-                {unhideTargets.map((path) => (
-                  <MenuItem key={path} sx={{ pl: 3 }} onClick={() => void handleUnhide(menu.rootId, path)}>
-                    {hiddenItemLabel(path)}
-                  </MenuItem>
-                ))}
+                <Divider />
+                {!menu.isRoot && <MenuItem onClick={() => handleMenuAction('hide')}>隐藏文件夹</MenuItem>}
+                {unhideTargets.length === 1 && (
+                  <MenuItem onClick={() => void handleUnhide(menu.rootId, unhideTargets[0])}>取消隐藏</MenuItem>
+                )}
+                {unhideTargets.length >= 2 && (
+                  <>
+                    <MenuItem color="primary" onClick={() => void handleUnhideMany(menu.rootId, unhideTargets)}>
+                      全部恢复（{unhideTargets.length} 个）
+                    </MenuItem>
+                    <ListSubheader component="div" sx={{ lineHeight: '24px', fontSize: 12, fontWeight: 600 }}>
+                      已隐藏
+                    </ListSubheader>
+                    {unhideTargets.map((path) => (
+                      <MenuItem key={path} sx={{ pl: 3 }} onClick={() => void handleUnhide(menu.rootId, path)}>
+                        {hiddenItemLabel(path)}
+                      </MenuItem>
+                    ))}
+                  </>
+                )}
               </>
             )}
-          </>
-        )}
-        <Divider />
-        <MenuItem onClick={() => handleMenuAction('rescan')}>
-          <RefreshIcon fontSize="small" sx={{ mr: 1 }} />
-          重新扫描
-        </MenuItem>
-        {/* 根行专属：改名、删除、排序都不只挂在 hover 上，键盘用户从菜单同样能触发；目录行整条不出现，不给点不到的灰项 */}
-        {menu !== null && menu.isRoot && (
-          <>
-            <MenuItem onClick={() => handleMenuAction('rename')}>改别名</MenuItem>
-            {/* 拖拽排序的键盘等价入口：已在顶/底时 moveRootByOffset 原样返回，点了不报错也不写盘 */}
-            <MenuItem disabled={menuRootIndex === 0} onClick={() => void handleMoveRoot(menu.rootId, -1)}>
-              <ArrowUpwardIcon fontSize="small" sx={{ mr: 1 }} />
-              上移
+            <Divider />
+            <MenuItem onClick={() => handleMenuAction('rescan')}>
+              <RefreshIcon fontSize="small" sx={{ mr: 1 }} />
+              重新扫描
             </MenuItem>
-            <MenuItem disabled={menuRootIndex === roots.length - 1} onClick={() => void handleMoveRoot(menu.rootId, 1)}>
-              <ArrowDownwardIcon fontSize="small" sx={{ mr: 1 }} />
-              下移
-            </MenuItem>
-            <MenuItem color="error" onClick={() => handleMenuAction('remove')}>
-              删除目录
-            </MenuItem>
+            {/* 根行专属只留删除：改名走行内图标、排序走拖拽，都不再进菜单 */}
+            {menu.isRoot && (
+              <MenuItem color="error" onClick={() => handleMenuAction('remove')}>
+                删除目录
+              </MenuItem>
+            )}
           </>
         )}
       </Menu>
@@ -439,7 +430,6 @@ interface TreeRowItemProps {
   onSelect: () => void;
   onContextMenu: (e: React.MouseEvent) => void;
   onRename: () => void;
-  onRemove: () => void;
   onDragStart: (e: React.DragEvent) => void;
   onDragOver: (e: React.DragEvent<HTMLElement>) => void;
   onDragLeave: () => void;
@@ -449,7 +439,7 @@ interface TreeRowItemProps {
   registerRef?: (el: HTMLElement | null) => void;
 }
 
-/** 树里的一行：根行显示别名 + 扫描状态 + 改名/删除，目录行只有名字与计数 */
+/** 树里的一行：根行显示别名 + 扫描状态 + 改名图标，目录行只有名字与计数；删除统一在右键菜单 */
 function TreeRowItem({
   row,
   scanned,
@@ -461,7 +451,6 @@ function TreeRowItem({
   onSelect,
   onContextMenu,
   onRename,
-  onRemove,
   onDragStart,
   onDragOver,
   onDragLeave,
@@ -571,17 +560,6 @@ function TreeRowItem({
             }}
           >
             <DriveFileRenameOutlineIcon fontSize="small" />
-          </IconButton>
-          <IconButton
-            size="small"
-            className="ptm-row-actions !p-0.5"
-            aria-label={`删除目录：${row.name}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              onRemove();
-            }}
-          >
-            <DeleteOutlineIcon fontSize="small" />
           </IconButton>
         </>
       )}

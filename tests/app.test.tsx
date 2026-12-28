@@ -513,16 +513,32 @@ describe('左栏右键菜单的「取消隐藏」区', () => {
 
   const rootRow = (): HTMLElement => screen.getByRole('treeitem', { name: /目录 照片/ });
 
-  it('根行菜单：没有「隐藏文件夹」（根本身不许隐藏），有改别名与删除目录', () => {
+  it('根行菜单：没有「隐藏文件夹」「改别名」「上移/下移」，保留「删除目录」；行内只有改名图标无删除图标', () => {
     seedScannedRoot();
     render(<AppLayout />);
+    // 行内保留改名图标，删除图标已去掉（删除统一走右键菜单）；要在打开菜单前查，菜单打开会给背景加 aria-hidden
+    expect(screen.getByRole('button', { name: /修改目录别名/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /删除目录：/ })).toBeNull();
+
     fireEvent.contextMenu(rootRow());
     expect(screen.queryByRole('menuitem', { name: '隐藏文件夹' })).toBeNull();
-    expect(screen.getByRole('menuitem', { name: '改别名' })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: '改别名' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: '上移' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: '下移' })).toBeNull();
     expect(screen.getByRole('menuitem', { name: '删除目录' })).toBeTruthy();
     // 子树里没有隐藏项时，「取消隐藏」整块也不出现（旧版是点不亮的永久灰项）
     expect(screen.queryByRole('menuitem', { name: '取消隐藏' })).toBeNull();
     expect(screen.queryByRole('menuitem', { name: /全部恢复/ })).toBeNull();
+  });
+
+  it('空白处右键只给「添加目录」一项，不出现其它灰项', () => {
+    seedScannedRoot();
+    render(<AppLayout />);
+    fireEvent.contextMenu(screen.getByRole('tree', { name: '图库目录树' }));
+    expect(screen.getByRole('menuitem', { name: '添加目录' })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: '在资源管理器中打开' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: '重新扫描' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: '删除目录' })).toBeNull();
   });
 
   it('目录行菜单：有「隐藏文件夹」，不出现改别名与删除目录', () => {
@@ -701,17 +717,12 @@ describe('左栏根目录拖拽排序', () => {
     expect(screen.queryByTestId('drop-hint-r2')).toBeNull();
   });
 
-  it('右键菜单的「上移/下移」是拖拽的键盘等价物，边界项置灰', async () => {
+  it('右键菜单不再有「上移/下移」，排序只走拖拽', () => {
     seedTwoRoots();
     render(<AppLayout />);
     fireEvent.contextMenu(rowOf('照片'));
-    // 「照片」当前在第一位：上移不可用，下移可用
-    expect(screen.getByRole('menuitem', { name: '上移' }).getAttribute('aria-disabled')).toBe('true');
-    fireEvent.click(screen.getByRole('menuitem', { name: '下移' }));
-
-    await waitFor(() => expect(useAppStore.getState().roots.map((r) => r.id)).toEqual(['r2', 'r1']));
-    await waitFor(() =>
-      expect(vi.mocked((window as unknown as { api: PhotoTagApi }).api.reorderRoots)).toHaveBeenCalledWith(['r2', 'r1'])
-    );
+    expect(screen.queryByRole('menuitem', { name: '上移' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: '下移' })).toBeNull();
+    expect(screen.getByRole('menuitem', { name: '删除目录' })).toBeTruthy();
   });
 });
