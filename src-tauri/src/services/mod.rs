@@ -1,3 +1,4 @@
+pub mod ai_service;
 pub mod file_ops;
 pub mod folder_store;
 pub mod prefs_store;

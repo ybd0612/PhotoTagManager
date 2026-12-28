@@ -13,6 +13,7 @@ use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 
 use crate::events::{EV_BATCH_PROGRESS, EV_SCAN_DONE, EV_SCAN_ERROR, EV_SCAN_PROGRESS};
+use crate::services::ai_service;
 use crate::services::file_ops;
 use crate::services::scan_service::{ScanEvent, ScanSink};
 use crate::services::xmp_service;
@@ -745,6 +746,82 @@ struct ProxyRule {
     message: Option<String>,
 }
 
+// ───────────────────────────── OpenAI 兼容配置 ─────────────────────────────
+
+/// 读回设置页「AI 模型」分区的配置；老配置缺 ai 段时返回空值，不报错
+#[tauri::command]
+pub fn ai_get_settings(state: State<'_, AppState>) -> CmdResult<AiSettings> {
+    okv(state.prefs.get().ai.unwrap_or_default())
+}
+
+/// 保存地址/密钥/模型。空地址 = 清空配置；非空地址先过 URL 校验，
+/// 避免把带账号密码或畸形的地址存进配置里
+#[tauri::command]
+pub async fn ai_save_settings(
+    settings: AiSettings,
+    state: State<'_, AppState>,
+) -> CmdResult<AiSettings> {
+    let base_url = if settings.base_url.trim().is_empty() {
+        String::new()
+    } else {
+        match ai_service::normalize_base_url(&settings.base_url) {
+            Ok(v) => v,
+            Err(e) => return errv("INVALID_INPUT", e),
+        }
+    };
+    let next = AiSettings {
+        base_url,
+        api_key: settings.api_key.trim().to_string(),
+        model: settings.model.trim().to_string(),
+    };
+    let prefs = state.prefs.clone();
+    let next_for_write = next.clone();
+    let write = tauri::async_runtime::spawn_blocking(move || {
+        let mut all = prefs.get();
+        all.ai = Some(next_for_write);
+        prefs.set(all)
+    })
+    .await;
+    match write {
+        Ok(Ok(())) => okv(next),
+        Ok(Err(e)) => map_err(PtmError::Io(e)),
+        Err(e) => blocking_err("保存 AI 设置失败", e),
+    }
+}
+
+/// 按当前填写的地址与密钥拉取模型列表（走 Rust 侧 reqwest，复用「常规」分区代理）
+#[tauri::command]
+pub async fn ai_list_models(
+    base_url: String,
+    api_key: String,
+    state: State<'_, AppState>,
+) -> CmdResult<Vec<String>> {
+    let proxy = state.prefs.get().ui.unwrap_or_default().proxy_rules;
+    match ai_service::fetch_models(&base_url, &api_key, &proxy).await {
+        Ok(models) => okv(models),
+        Err(e) => errv("AI_REQUEST_FAILED", e),
+    }
+}
+
+/// 用当前填写的地址、密钥、模型发一次最小 chat 调用，验证是否可正常调用
+#[tauri::command]
+pub async fn ai_test_api(
+    base_url: String,
+    api_key: String,
+    model: String,
+    state: State<'_, AppState>,
+) -> CmdResult<AiTestResult> {
+    let proxy = state.prefs.get().ui.unwrap_or_default().proxy_rules;
+    match ai_service::test_api(&base_url, &api_key, &model, &proxy).await {
+        Ok(latency_ms) => okv(AiTestResult {
+            ok: true,
+            latency_ms,
+            message: format!("调用成功（{latency_ms} ms）"),
+        }),
+        Err(e) => errv("AI_REQUEST_FAILED", e),
+    }
+}
+
 // ───────────────────────────── 调试 / 更新 ─────────────────────────────
 
 #[tauri::command]
@@ -806,6 +883,10 @@ pub fn build_handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 's
         image_info,
         prefs_get,
         prefs_set,
+        ai_get_settings,
+        ai_save_settings,
+        ai_list_models,
+        ai_test_api,
         app_get_user_data,
         update_check,
         update_download,

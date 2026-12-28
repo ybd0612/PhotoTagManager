@@ -102,6 +102,16 @@ function createMockApi(): PhotoTagApi {
         reducedMotion: false,
       },
     })),
+    aiGetSettings: vi.fn(async () => ({ ok: true as const, data: { baseUrl: '', apiKey: '', model: '' } })),
+    aiSaveSettings: vi.fn(async (s: { baseUrl: string; apiKey: string; model: string }) => ({
+      ok: true as const,
+      data: s,
+    })),
+    aiListModels: vi.fn(async () => ({ ok: true as const, data: [] as string[] })),
+    aiTestApi: vi.fn(async () => ({
+      ok: true as const,
+      data: { ok: true, latencyMs: 0, message: '调用成功' },
+    })),
     windowMinimize: vi.fn(async () => ({ ok: true as const, data: undefined })),
     windowToggleMaximize: vi.fn(async () => ({ ok: true as const, data: undefined })),
     windowClose: vi.fn(async () => ({ ok: true as const, data: undefined })),

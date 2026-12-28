@@ -289,6 +289,24 @@ pub enum UpdateState {
     DevMode,
 }
 
+/// OpenAI 兼容端点配置（settings.json 的 ai 段；与 UiPrefs 分开，避免偏好白名单混淆）
+#[derive(Debug, Serialize, Deserialize, Clone, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AiSettings {
+    pub base_url: String,
+    pub api_key: String,
+    pub model: String,
+}
+
+/// 最小调用测试的返回结果
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct AiTestResult {
+    pub ok: bool,
+    pub latency_ms: u64,
+    pub message: String,
+}
+
 /// 视图偏好（settings.json 的 ui 段）
 /// `#[serde(default)]`：老配置缺新字段时按默认值补齐，不整段丢弃
 #[derive(Debug, Serialize, Deserialize, Clone)]

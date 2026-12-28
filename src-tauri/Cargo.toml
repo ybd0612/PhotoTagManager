@@ -35,6 +35,10 @@ log = "0.4"
 filetime = "0.2"
 sha1 = "0.10"
 
+# OpenAI 兼容端点（设置页「AI 模型」分区：拉模型列表 / 最小调用测试）。
+# 复用 Cargo.lock 中 updater 已编译的 reqwest 0.13 + rustls，不开默认特性以免拉入多余依赖。
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }
+
 # 图片解码与缩略图（image 自带 Lanczos3 缩放，不再单引 fast_image_resize）
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp", "tiff"] }
 kamadak-exif = "0.6"

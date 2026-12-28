@@ -1,7 +1,8 @@
 import { create } from 'zustand';
 import { call, getApi } from '../api';
-import { DEFAULT_UI_PREFS } from '../../shared/types';
+import { DEFAULT_UI_PREFS, DEFAULT_AI_SETTINGS } from '../../shared/types';
 import type {
+  AiSettings,
   FolderNode,
   ImageFile,
   RenameFileResult,
@@ -97,6 +98,10 @@ interface AppState {
   exifPanelExpanded: boolean;
   /** 减少动画效果（落盘）：低性能设备开启后停用进场动画与呼吸点，默认全特效 */
   reducedMotion: boolean;
+  /** OpenAI 兼容端点配置（settings.json 的 ai 段，启动时读回） */
+  aiSettings: AiSettings;
+  loadAiSettings(): Promise<void>;
+  saveAiSettings(settings: AiSettings): Promise<AiSettings>;
   setReducedMotion(on: boolean): void;
   toggleExifPanel(): void;
   setNameQuery(query: string): void;
@@ -275,6 +280,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   filterBarVisible: DEFAULT_UI_PREFS.filterBarVisible,
   exifPanelExpanded: DEFAULT_UI_PREFS.exifPanelExpanded,
   reducedMotion: DEFAULT_UI_PREFS.reducedMotion,
+  aiSettings: DEFAULT_AI_SETTINGS,
 
   setNameQuery: (nameQuery) => set({ nameQuery }),
 
@@ -321,6 +327,21 @@ export const useAppStore = create<AppState>((set, get) => ({
   setReducedMotion: (reducedMotion) => {
     set({ reducedMotion });
     persistPrefs({ reducedMotion });
+  },
+
+  loadAiSettings: async () => {
+    try {
+      const ai = await call(getApi().aiGetSettings());
+      set({ aiSettings: ai });
+    } catch {
+      // 读不到就用空配置，不能挡住启动
+    }
+  },
+
+  saveAiSettings: async (settings) => {
+    const saved = await call(getApi().aiSaveSettings(settings));
+    set({ aiSettings: saved });
+    return saved;
   },
 
   loadUiPrefs: async () => {

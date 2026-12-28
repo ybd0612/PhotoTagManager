@@ -148,6 +148,26 @@ export interface UpdateStatus {
   message?: string; // 错误信息
 }
 
+/** OpenAI 兼容端点配置（settings.json 的 ai 段，与 ui 偏好分开） */
+export interface AiSettings {
+  baseUrl: string; // API 地址，如 https://api.openai.com/v1
+  apiKey: string; // 密钥，明文存于本机 settings.json
+  model: string; // 模型名，如 gpt-4o-mini
+}
+
+export const DEFAULT_AI_SETTINGS: AiSettings = {
+  baseUrl: '',
+  apiKey: '',
+  model: '',
+};
+
+/** 最小调用测试的结果 */
+export interface AiTestResult {
+  ok: boolean;
+  latencyMs: number;
+  message: string;
+}
+
 /** IPC 统一响应信封 */
 export type IpcResult<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
 
@@ -238,6 +258,11 @@ export interface PhotoTagApi {
   // 视图偏好（排序、缩略图档位）持久化在 userData/settings.json
   getPrefs(): Promise<IpcResult<UiPrefs>>;
   setPrefs(patch: Partial<UiPrefs>): Promise<IpcResult<UiPrefs>>;
+  // OpenAI 兼容端点配置（settings.json 的 ai 段）
+  aiGetSettings(): Promise<IpcResult<AiSettings>>;
+  aiSaveSettings(settings: AiSettings): Promise<IpcResult<AiSettings>>;
+  aiListModels(baseUrl: string, apiKey: string): Promise<IpcResult<string[]>>;
+  aiTestApi(baseUrl: string, apiKey: string, model: string): Promise<IpcResult<AiTestResult>>;
   // 窗口控制：右上角三个按钮由渲染层自绘（系统的画在网页之上，预览遮不住、对话框也压不住）
   windowMinimize(): Promise<IpcResult<void>>;
   windowToggleMaximize(): Promise<IpcResult<void>>;

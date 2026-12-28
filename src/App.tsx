@@ -120,6 +120,7 @@ export default function App(): JSX.Element {
     let cancelled = false;
     // 视图偏好与根列表互不依赖：偏好读不到只影响默认排序/档位，不该挡住根加载
     void useAppStore.getState().loadUiPrefs();
+    void useAppStore.getState().loadAiSettings();
     void getApi()
       .listRoots()
       .then((result) => {
