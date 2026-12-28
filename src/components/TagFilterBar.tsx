@@ -133,7 +133,7 @@ export function TagFilterBar(): JSX.Element {
 
   return (
     <Paper
-      className="shrink-0 border-b border-hairline bg-chrome"
+      className="shrink-0 bg-chrome"
       // 与上下板块相接，四角必须是直的；写在 sx 里才压得住 MUI Paper 的默认圆角
       sx={{ bgcolor: 'var(--ptm-chrome-bg)', borderRadius: 0 }}
     >
@@ -251,12 +251,7 @@ export function TagFilterBar(): JSX.Element {
 
       {/* 第二行：标签常驻，横向滚动；点芯片即切换筛选，右侧「清除」 */}
       {filterBarVisible && (
-        <Box
-          className="flex items-center gap-1 overflow-x-auto px-3 py-1"
-          role="group"
-          aria-label="常用标签"
-          sx={{ borderTop: '1px solid', borderColor: 'divider' }}
-        >
+        <Box className="flex items-center gap-1 overflow-x-auto px-3 py-1" role="group" aria-label="常用标签">
           {!hasContext || allTags.length === 0 ? (
             <Typography variant="caption" color="text.disabled" className="shrink-0">
               {TAGS_PENDING}
