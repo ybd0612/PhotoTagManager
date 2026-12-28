@@ -13,6 +13,7 @@ import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import { useAppStore } from '../store/useAppStore';
 import { isEditableTarget } from '../utils/keyboard';
+import { zoomOffsetAtCursor } from '../utils/zoomAnchor';
 import { ExifInfoPanel } from './ExifInfoPanel';
 import { overlay, px, tokens } from '../theme/tokens';
 import type { ImageInfo } from '../../shared/types';
@@ -95,19 +96,14 @@ export function PreviewOverlay(): JSX.Element | null {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [absPath]);
 
-  /** 滚轮缩放（光标为中心）；React onWheel 属性无挂载时机问题（预览层无页面滚动冲突） */
+  /** 滚轮缩放（鼠标位置为锚点）；transform-origin 在舞台中心，不是左上角 */
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>): void => {
     const rect = e.currentTarget.getBoundingClientRect();
-    const px = e.clientX - rect.left;
-    const py = e.clientY - rect.top;
+    const origin = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
     const prev = zoomRef.current;
     const next = Math.min(5, Math.max(0.5, prev * (e.deltaY < 0 ? 1.15 : 0.87)));
-    const ratio = next / prev;
     setZoom(next);
-    setOffset({
-      x: px - (px - offsetRef.current.x) * ratio,
-      y: py - (py - offsetRef.current.y) * ratio,
-    });
+    setOffset(zoomOffsetAtCursor(offsetRef.current, prev, next, { x: e.clientX, y: e.clientY }, origin));
   };
 
   // 拖动平移：缩放不为 1 时生效，避免缩小后偏移超出视口时无法找回图片
