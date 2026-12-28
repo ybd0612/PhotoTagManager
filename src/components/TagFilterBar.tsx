@@ -139,7 +139,8 @@ export function TagFilterBar(): JSX.Element {
     >
       {/* 第一行：搜索框居左，其余图标整体居右 */}
       <Box className="ptm-band-row flex items-center px-3 py-1">
-        <Stack direction="row" alignItems="center" spacing={1} className="min-w-0 flex-nowrap">
+        {/* flex-1 让 Stack 撑满整行，里面的弹性占位才能把图标推到最右（收起态同理，只剩最右展开箭头） */}
+        <Stack direction="row" alignItems="center" spacing={1} className="min-w-0 flex-nowrap flex-1">
           {filterBarVisible && (
             <TextField
               size="small"
