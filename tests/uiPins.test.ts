@@ -19,7 +19,7 @@ describe('树行操作图标的显示机制', () => {
     expect(tree).not.toContain('group-focus-within');
   });
 
-  it('两颗行内操作按钮都挂 ptm-row-actions，且树行带 ptm-tree-row（CSS 靠这两个类命中）', () => {
+  it('折叠按钮与行内改名按钮都挂 ptm-row-actions，且树行带 ptm-tree-row（CSS 靠这两个类命中）', () => {
     expect(tree.split('ptm-row-actions').length - 1).toBeGreaterThanOrEqual(2);
     expect(tree).toContain('ptm-tree-row');
   });
