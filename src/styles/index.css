@@ -314,8 +314,9 @@ body {
 }
 
 /*
- * 减弱动效：系统 prefers-reduced-motion 或用户在设置里开「减少动画效果」(html[data-reduce-motion=true])
- * 任一命中即全站退回瞬时——tile 的 hover 抬升与图片微放大、左栏折叠、把手淡入、浮现条淡出，
+ * 减弱动效：仅跟随系统级 prefers-reduced-motion（无障碍兜底）。
+ * 应用内不提供手动「减少动画」开关，默认展示完整动画；系统要求减弱时全站退回瞬时——
+ * tile 的 hover 抬升与图片微放大、左栏折叠、把手淡入、浮现条淡出，
  * 以及 animate.css 进场、SpinKit 呼吸点一起停掉。用 .001ms 而不是 transition:none，
  * 是为了保留依赖 transitionend 的行为（若有）不至于永远等不到事件。
  */
@@ -335,18 +336,9 @@ body {
   .ptm-tree-handle--visible {
     transition: none;
   }
-}
 
-html[data-reduce-motion='true'] *,
-html[data-reduce-motion='true'] *::before,
-html[data-reduce-motion='true'] *::after {
-  transition-duration: 0.001ms !important;
-  animation-duration: 0.001ms !important;
-  animation-iteration-count: 1 !important;
-  scroll-behavior: auto !important;
-}
-
-html[data-reduce-motion='true'] .animate__animated,
-html[data-reduce-motion='true'] .sk-pulse {
-  animation: none !important;
+  .animate__animated,
+  .sk-pulse {
+    animation: none !important;
+  }
 }

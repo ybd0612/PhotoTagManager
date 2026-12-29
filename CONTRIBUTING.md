@@ -28,7 +28,7 @@
 
 - **组件分工**：交互组件用 MUI 5，布局间距用 Tailwind，配色/圆角/动效只在 `src/theme/tokens.ts` 一处维护；进场动效用 animate.css、加载态用 SpinKit、空状态底纹用 pattern.css、装饰图标用 RemixIcon，Nord 色值与 hyperui 片段按「借」引入（不装包）。
 - **默认带特效**：新增弹层、空状态、卡片、加载态时默认配以进场/悬停/呼吸动效，日常可见，不必逐次提醒。
-- **特效必须有开关**：任何动画、过渡、加载态都要能被设置「常规」分区的「减少动画效果」（`reducedMotion`）与系统 `prefers-reduced-motion` 一键降级（`html[data-reduce-motion]`）；新增偏好字段须同步 TS/Rust 白名单与 `structuralPins` 测试。
+- **特效默认完整**：界面默认展示完整动画，不设应用内「减少动画效果」开关（2026-12-29 按用户要求移除）；新增动画/过渡/加载态须落在系统级 `prefers-reduced-motion` 的 `@media` 降级覆盖范围内。新增偏好字段须同步 TS/Rust 白名单与 `structuralPins` 测试。
 - **许可**：引入新的视觉依赖时同步更新 `scripts/gen-notice.cjs` 与 `NOTICE`。
 
 ## 开发环境

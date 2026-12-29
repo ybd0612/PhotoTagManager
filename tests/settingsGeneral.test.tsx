@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 // 批次3 · G8 —— 设置对话框「常规」分区做实。
 // 全局约束里最硬的一条：只允许出现真的接上行为的控件。
-// 所以每条判据都同时盯"界面点了 → store 变了 → 落盘了"，开关类还要有反面腿。
-// 2026-09-30：排序与缩略图两行撤掉——主界面工具条上就是同一套控件、同一个偏好，
-// 这里再放一遍等于把同一事实说两遍，还让人怀疑两边是否同步。本文件反过来钉住它不许回来。
+// 2026-12-29：按用户要求移除「扫描完成后弹出提示」与「减少动画效果」两个开关，
+// 行为固定为「不弹提示 + 完整动画」（仅系统 prefers-reduced-motion 兜底）。
+// 本文件钉死它们不再回来，同时保留网络代理与排序/缩略图不重复的回归检查。
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 
@@ -56,21 +56,25 @@ beforeEach(() => {
   });
   api.onScanError.mockReset().mockReturnValue(() => undefined);
   api.onScanProgress.mockReset().mockReturnValue(() => undefined);
-  useAppStore.setState({
-    ...DEFAULT_UI_PREFS,
-    snackbar: null,
-    scanDoneToast: DEFAULT_UI_PREFS.scanDoneToast,
-  });
+  useAppStore.setState({ ...DEFAULT_UI_PREFS, snackbar: null });
 });
 
 describe('设置对话框 · 常规分区', () => {
-  it('常规分区只放真生效偏好（扫描完成、减少动画效果、网络代理），且不再写"暂无常规设置项"', () => {
+  it('只留网络代理：扫描完成提示与减少动画效果两个开关已移除，且不再写"暂无常规设置项"', () => {
     render(<SettingsDialog open onClose={() => undefined} update={updateStub()} />);
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).queryByText(/暂无常规设置/)).toBeNull();
-    expect(within(dialog).getByRole('checkbox', { name: /扫描完成后/ })).toBeTruthy();
-    expect(within(dialog).getByRole('checkbox', { name: /减少动画效果/ })).toBeTruthy();
+    expect(within(dialog).queryAllByRole('checkbox')).toHaveLength(0);
+    expect(within(dialog).queryByText(/扫描完成后弹出提示/)).toBeNull();
+    expect(within(dialog).queryByText(/减少动画效果/)).toBeNull();
     expect(within(dialog).getByRole('textbox', { name: '网络代理地址' })).toBeTruthy();
+  });
+
+  it('两个已移除的偏好不再出现在 DEFAULT_UI_PREFS 中（防止开关与死字段复活）', () => {
+    expect('scanDoneToast' in DEFAULT_UI_PREFS).toBe(false);
+    expect('reducedMotion' in DEFAULT_UI_PREFS).toBe(false);
+    expect('scanDoneToast' in useAppStore.getState()).toBe(false);
+    expect('reducedMotion' in useAppStore.getState()).toBe(false);
   });
 
   it('排序与缩略图不在设置里重复：主界面工具条已有同一套控件，同一事实只允许一处可改', () => {
@@ -83,47 +87,22 @@ describe('设置对话框 · 常规分区', () => {
     }
   });
 
-  it('开关拨一下 → store.scanDoneToast 变 true 并落盘', () => {
-    render(<SettingsDialog open onClose={() => undefined} update={updateStub()} />);
-    const sw = screen.getByRole('checkbox', { name: /扫描完成后/ });
-    expect(sw.checked).toBe(false);
-    fireEvent.click(sw);
-    expect(useAppStore.getState().scanDoneToast).toBe(true);
-    expect(api.setPrefs).toHaveBeenCalledWith({ scanDoneToast: true });
-  });
-
-  it('控件初值从 store 读回，写死初始态会在这里红', () => {
-    useAppStore.setState({ scanDoneToast: true });
-    render(<SettingsDialog open onClose={() => undefined} update={updateStub()} />);
-    expect(screen.getByRole('checkbox', { name: /扫描完成后/ }).checked).toBe(true);
-  });
-
   it('解释型长句收进问号图标，悬浮才展开正文', async () => {
     render(<SettingsDialog open onClose={() => undefined} update={updateStub()} />);
     const dialog = screen.getByRole('dialog');
     // 正文一开始不在 DOM 里，才说明它真被收起来了而不是只是变小
     expect(within(dialog).queryByText(/默认关闭：状态栏已常驻/)).toBeNull();
     const hints = within(dialog).getAllByRole('button', { name: '说明' });
-    // 常规分区三条说明：扫描完成、减少动画效果、网络代理（顺序与 GeneralPane 一致）
-    expect(hints).toHaveLength(3);
-    fireEvent.mouseOver(hints[2]);
+    // 常规分区只剩网络代理一条说明
+    expect(hints).toHaveLength(1);
+    fireEvent.mouseOver(hints[0]);
     await waitFor(() => expect(screen.getByRole('tooltip')).toBeTruthy());
     expect(screen.getByRole('tooltip').textContent).toContain('代理只用于应用的网络请求');
   });
 });
 
-describe('G8 新偏好 scanDoneToast —— 必须真接上扫描完成这条链路', () => {
-  it('打开时：扫描完成弹一条 snackbar 报张数', () => {
-    useAppStore.setState({ scanDoneToast: true });
-    useAppStore.getState().resetScan('r1', 's1');
-    render(<ScanProbe />);
-    useAppStore.getState().setSnackbar(null);
-    fireScanDone!({ rootId: 'r1', scanId: 's1', stats: stats() });
-    expect(useAppStore.getState().snackbar).toContain('已扫描 3,392 张图片');
-  });
-
-  it('反面腿：默认关闭时同样完成一次扫描，一条提示都不发（状态栏已常驻计数）', () => {
-    expect(useAppStore.getState().scanDoneToast).toBe(false);
+describe('扫描完成不弹提示 —— 状态栏已常驻计数，不再重复播报', () => {
+  it('扫描完成一次，一条 snackbar 都不发', () => {
     useAppStore.getState().resetScan('r1', 's1');
     render(<ScanProbe />);
     useAppStore.getState().setSnackbar(null);
@@ -131,44 +110,12 @@ describe('G8 新偏好 scanDoneToast —— 必须真接上扫描完成这条链
     expect(useAppStore.getState().snackbar).toBeNull();
   });
 
-  it('开关打开但扫描未走完（被取消/换根）：不发提示，也不能抛', () => {
-    useAppStore.setState({ scanDoneToast: true });
+  it('扫描未走完（被取消/换根）：不发提示，也不能抛', () => {
     useAppStore.getState().resetScan('r1', 's1');
     render(<ScanProbe />);
     useAppStore.getState().setSnackbar(null);
     expect(() => fireScanDone!({ rootId: 'r1', scanId: '其他扫描', stats: stats() })).not.toThrow();
     expect(useAppStore.getState().snackbar).toBeNull();
-  });
-
-  it('重启读回：loadUiPrefs 逐字段赋值，漏了这个字段就会在这里红', async () => {
-    api.getPrefs.mockResolvedValue(ok({ ...DEFAULT_UI_PREFS, scanDoneToast: true }));
-    useAppStore.setState({ scanDoneToast: false });
-    await useAppStore.getState().loadUiPrefs();
-    expect(useAppStore.getState().scanDoneToast).toBe(true);
-  });
-});
-
-describe('减少动画效果偏好 —— 必须真接上落盘与读回', () => {
-  it('开关拨一下 → store.reducedMotion 变 true 并落盘', () => {
-    render(<SettingsDialog open onClose={() => undefined} update={updateStub()} />);
-    const sw = screen.getByRole('checkbox', { name: /减少动画效果/ });
-    expect(sw.checked).toBe(false);
-    fireEvent.click(sw);
-    expect(useAppStore.getState().reducedMotion).toBe(true);
-    expect(api.setPrefs).toHaveBeenCalledWith({ reducedMotion: true });
-  });
-
-  it('控件初值从 store 读回', () => {
-    useAppStore.setState({ reducedMotion: true });
-    render(<SettingsDialog open onClose={() => undefined} update={updateStub()} />);
-    expect(screen.getByRole('checkbox', { name: /减少动画效果/ }).checked).toBe(true);
-  });
-
-  it('重启读回：loadUiPrefs 逐字段赋值，漏了这个字段就会在这里红', async () => {
-    api.getPrefs.mockResolvedValue(ok({ ...DEFAULT_UI_PREFS, reducedMotion: true }));
-    useAppStore.setState({ reducedMotion: false });
-    await useAppStore.getState().loadUiPrefs();
-    expect(useAppStore.getState().reducedMotion).toBe(true);
   });
 });
 

@@ -4,10 +4,7 @@ import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
-import Divider from '@mui/material/Divider';
-import FormControlLabel from '@mui/material/FormControlLabel';
 import Stack from '@mui/material/Stack';
-import Switch from '@mui/material/Switch';
 import Tab from '@mui/material/Tab';
 import Table from '@mui/material/Table';
 import TableBody from '@mui/material/TableBody';
@@ -28,53 +25,15 @@ import { SHORTCUTS } from '../../utils/shortcuts';
 import type { UpdateController } from '../../hooks/useUpdate';
 
 /**
- * 常规分区（批次3 G8）：只放**真的接上行为**的偏好。
- * 两个控件都直接读写 useAppStore，改值即落盘 settings.json；
- * 加一个不生效的开关等于把批次1 立的那条防线拆掉，所以宁可少放。
+ * 常规分区：只放**真的接上行为**的偏好。
+ * 「扫描完成后弹出提示」与「减少动画效果」两个开关已按用户要求移除：
+ * 扫描完成不弹 snackbar（状态栏已常驻计数），动画固定完整（仅系统级无障碍降级兜底）。
  * 排序与缩略图不在这里重复——主界面工具条上就是同一套控件、同一个偏好，
  * 同一事实说两遍只会让人怀疑两边是否同步。
  */
 function GeneralPane(): JSX.Element {
-  const scanDoneToast = useAppStore((s) => s.scanDoneToast);
-  const setScanDoneToast = useAppStore((s) => s.setScanDoneToast);
-  const reducedMotion = useAppStore((s) => s.reducedMotion);
-  const setReducedMotion = useAppStore((s) => s.setReducedMotion);
-
   return (
-    <Stack spacing={2} data-testid="settings-general">
-      <Stack direction="row" spacing={1.5} alignItems="center">
-        <Stack direction="row" spacing={0.5} alignItems="center" sx={{ width: 96, flexShrink: 0 }}>
-          <Typography variant="body2">扫描完成</Typography>
-          <Hint text="默认关闭：状态栏已常驻「已扫描 N 张图片」，打开它只是再弹一条 snackbar 播报同一个数字，不改变扫描行为。" />
-        </Stack>
-        <FormControlLabel
-          control={
-            <Switch
-              checked={scanDoneToast}
-              onChange={(e) => setScanDoneToast(e.target.checked)}
-              inputProps={{ 'aria-label': '扫描完成后弹出提示' }}
-            />
-          }
-          label="扫描完成后弹出提示"
-        />
-      </Stack>
-      <Stack direction="row" spacing={1.5} alignItems="center">
-        <Stack direction="row" spacing={0.5} alignItems="center" sx={{ width: 96, flexShrink: 0 }}>
-          <Typography variant="body2">动画效果</Typography>
-          <Hint text="开启后停用预览进场、缩略图呼吸点与过渡动画，低性能设备更流畅；关闭则展示完整特效。系统级「减少动态效果」始终优先。" />
-        </Stack>
-        <FormControlLabel
-          control={
-            <Switch
-              checked={reducedMotion}
-              onChange={(e) => setReducedMotion(e.target.checked)}
-              inputProps={{ 'aria-label': '减少动画效果' }}
-            />
-          }
-          label="减少动画效果（低性能设备）"
-        />
-      </Stack>
-      <Divider />
+    <Stack data-testid="settings-general">
       <ProxyRow />
     </Stack>
   );

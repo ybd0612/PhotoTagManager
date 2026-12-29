@@ -196,8 +196,6 @@ export interface UiPrefs {
   sortKey: SortKey;
   sortDir: SortDir;
   thumbSize: ThumbSize;
-  /** 扫描完成后是否额外弹一条 snackbar。状态栏已常驻「已扫描 N 张图片」，默认不重复播报 */
-  scanDoneToast: boolean;
   /**
    * 应用网络请求使用的代理，形如 `127.0.0.1:7890`；空字符串 = 不覆盖，跟随系统默认。
    * 只影响应用自身的网络请求——照片始终不出本机，本应用没有任何上传照片的请求。
@@ -220,24 +218,17 @@ export interface UiPrefs {
    * **默认展开**：用户明确要求「默认显示，可以折叠，并记住设置」。
    */
   exifPanelExpanded: boolean;
-  /**
-   * 减少动画效果（低性能设备友好）：开启后关闭 animate.css 进场、SpinKit 呼吸点与过渡动画。
-   * 默认关闭 = 全特效；系统级 prefers-reduced-motion 始终作为兜底，与本开关取并集。
-   */
-  reducedMotion: boolean;
 }
 
-/** 默认与既有行为一致：按相对路径升序、最小档缩略图、左栏展开、全特效 */
+/** 默认与既有行为一致：按相对路径升序、最小档缩略图、左栏展开 */
 export const DEFAULT_UI_PREFS: UiPrefs = {
   sortKey: 'name',
   sortDir: 'asc',
   thumbSize: 'small',
-  scanDoneToast: false,
   proxyRules: '',
   treeCollapsed: false,
   filterBarVisible: true,
   exifPanelExpanded: true,
-  reducedMotion: false,
 };
 
 /** 移到回收站的结果：逐条给失败原因，部分失败不允许静默 */

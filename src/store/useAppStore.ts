@@ -84,11 +84,10 @@ interface AppState {
   nameQueryFocusTick: number;
   /** 标签搜索串：空格分隔多词 AND，只过滤当前目录视图，不动扫描数据 */
   nameQuery: string;
-  /** 视图偏好：排序、缩略图档位与扫描完成提示，启动时从 settings.json 读回 */
+  /** 视图偏好：排序与缩略图档位，启动时从 settings.json 读回 */
   sortKey: SortKey;
   sortDir: SortDir;
   thumbSize: ThumbSize;
-  scanDoneToast: boolean;
   /** 应用网络请求使用的代理，形如 127.0.0.1:7890；空 = 不覆盖，跟随系统默认 */
   proxyRules: string;
   /** 左栏目录树是否收起（落盘，重启保留用户上次的选择） */
@@ -97,8 +96,6 @@ interface AppState {
   filterBarVisible: boolean;
   /** 大图预览左上角 EXIF 面板是否展开（落盘，用户 2026-10-20 明确要求记住） */
   exifPanelExpanded: boolean;
-  /** 减少动画效果（落盘）：低性能设备开启后停用进场动画与呼吸点，默认全特效 */
-  reducedMotion: boolean;
   /** OpenAI 兼容端点配置（settings.json 的 ai 段，启动时读回） */
   aiSettings: AiSettings;
   loadAiSettings(): Promise<void>;
@@ -107,13 +104,11 @@ interface AppState {
   aiTagSettings: AiTagSettings;
   loadAiTagSettings(): Promise<void>;
   saveAiTagSettings(settings: AiTagSettings): Promise<AiTagSettings>;
-  setReducedMotion(on: boolean): void;
   toggleExifPanel(): void;
   setNameQuery(query: string): void;
   /** 同一个键再点一次 = 翻转方向；换键 = 该键的默认方向 asc */
   setSort(key: SortKey): void;
   setThumbSize(size: ThumbSize): void;
-  setScanDoneToast(on: boolean): void;
   setProxyRules(rules: string): void;
   toggleTreeCollapsed(): void;
   toggleFilterBar(): void;
@@ -284,12 +279,10 @@ export const useAppStore = create<AppState>((set, get) => ({
   sortKey: DEFAULT_UI_PREFS.sortKey,
   sortDir: DEFAULT_UI_PREFS.sortDir,
   thumbSize: DEFAULT_UI_PREFS.thumbSize,
-  scanDoneToast: DEFAULT_UI_PREFS.scanDoneToast,
   proxyRules: DEFAULT_UI_PREFS.proxyRules,
   treeCollapsed: DEFAULT_UI_PREFS.treeCollapsed,
   filterBarVisible: DEFAULT_UI_PREFS.filterBarVisible,
   exifPanelExpanded: DEFAULT_UI_PREFS.exifPanelExpanded,
-  reducedMotion: DEFAULT_UI_PREFS.reducedMotion,
   aiSettings: DEFAULT_AI_SETTINGS,
   aiTagSettings: DEFAULT_AI_TAG_SETTINGS,
 
@@ -305,11 +298,6 @@ export const useAppStore = create<AppState>((set, get) => ({
   setThumbSize: (thumbSize) => {
     set({ thumbSize });
     persistPrefs({ thumbSize });
-  },
-
-  setScanDoneToast: (scanDoneToast) => {
-    set({ scanDoneToast });
-    persistPrefs({ scanDoneToast });
   },
 
   setProxyRules: (proxyRules) => {
@@ -333,11 +321,6 @@ export const useAppStore = create<AppState>((set, get) => ({
     const exifPanelExpanded = !get().exifPanelExpanded;
     set({ exifPanelExpanded });
     persistPrefs({ exifPanelExpanded });
-  },
-
-  setReducedMotion: (reducedMotion) => {
-    set({ reducedMotion });
-    persistPrefs({ reducedMotion });
   },
 
   loadAiSettings: async () => {
@@ -385,12 +368,10 @@ export const useAppStore = create<AppState>((set, get) => ({
         sortKey: prefs.sortKey,
         sortDir: prefs.sortDir,
         thumbSize: prefs.thumbSize,
-        scanDoneToast: prefs.scanDoneToast,
         proxyRules: prefs.proxyRules,
         treeCollapsed: prefs.treeCollapsed,
         filterBarVisible: prefs.filterBarVisible,
         exifPanelExpanded: prefs.exifPanelExpanded,
-        reducedMotion: prefs.reducedMotion,
       });
     } catch {
       // 读不到偏好就用默认值，不能因此卡住启动

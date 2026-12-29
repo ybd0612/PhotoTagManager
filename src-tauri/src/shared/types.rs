@@ -328,27 +328,23 @@ pub struct UiPrefs {
     pub sort_key: String,
     pub sort_dir: String,
     pub thumb_size: String,
-    pub scan_done_toast: bool,
     pub proxy_rules: String,
     pub tree_collapsed: bool,
     pub filter_bar_visible: bool,
     pub exif_panel_expanded: bool,
-    pub reduced_motion: bool,
 }
 
-/// 与 shared/types.ts 的 DEFAULT_UI_PREFS 逐项对齐（filterBarVisible/exifPanelExpanded 是 true，reducedMotion 是 false）
+/// 与 shared/types.ts 的 DEFAULT_UI_PREFS 逐项对齐（filterBarVisible/exifPanelExpanded 是 true）
 impl Default for UiPrefs {
     fn default() -> Self {
         Self {
             sort_key: "name".into(),
             sort_dir: "asc".into(),
             thumb_size: "small".into(),
-            scan_done_toast: false,
             proxy_rules: String::new(),
             tree_collapsed: false,
             filter_bar_visible: true,
             exif_panel_expanded: true,
-            reduced_motion: false,
         }
     }
 }

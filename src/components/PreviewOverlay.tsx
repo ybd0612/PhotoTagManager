@@ -579,7 +579,7 @@ export function PreviewOverlay(): JSX.Element | null {
           </Button>
         </DialogActions>
       </Dialog>
-      {/* AI 生成标签期间的遮罩层：盖住预览，阻止误操作；sk-pulse 随 reducedMotion 一键降级 */}
+      {/* AI 生成标签期间的遮罩层：盖住预览，阻止误操作；sk-pulse 随系统 prefers-reduced-motion 降级 */}
       {aiBusy && (
         <Box
           data-testid="ai-tag-loading"
