@@ -1,6 +1,6 @@
 [package]
 name = "photo-tag-manager"
-version = "0.1.7"
+version = "0.1.8"
 description = "图片管家 PhotoTagManager - Windows 本机图片管理工具（Tauri v2 + Rust + React）"
 authors = ["Ybond"]
 license = "MIT"
