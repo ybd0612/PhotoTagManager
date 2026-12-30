@@ -496,7 +496,15 @@ export function PreviewOverlay(): JSX.Element | null {
                 label={tag}
                 size="small"
                 onDelete={() => handleRemoveTag(tag)}
-                sx={{ bgcolor: overlay.surfaceStrong, color: 'white' }}
+                sx={{
+                  bgcolor: overlay.surfaceStrong,
+                  color: 'white',
+                  // 深色底上 MUI 默认 deleteIcon（深灰）几乎看不见，提亮到可辨档、悬停再升到纯白
+                  '& .MuiChip-deleteIcon': {
+                    color: overlay.mid,
+                    '&:hover': { color: 'white' },
+                  },
+                }}
               />
             ))}
             <TextField
