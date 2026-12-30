@@ -146,16 +146,6 @@ pub struct TagWriteRequest {
     pub set_label: Option<String>,
 }
 
-/// AI 标签替换写入请求：前端只传建议标签，由后端读旧 ai_tags 算差量，
-/// 只替换上一次 AI 写入的标签、保留人工标签，并同步索引里的 ai_tags。
-#[derive(Debug, Serialize, Deserialize, Clone)]
-#[serde(rename_all = "camelCase")]
-pub struct AiTagApplyRequest {
-    pub abs_path: String,
-    #[serde(default)]
-    pub suggested: Vec<String>,
-}
-
 /// 缩略图结果：Step 3 起只返回落盘路径（禁止 Base64 过 IPC）
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]

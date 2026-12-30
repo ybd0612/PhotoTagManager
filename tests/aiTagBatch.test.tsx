@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// 网格多选右键「AI 一键生成标签」：逐张调视觉模型，建议交给后端替换式写 XMP，不弹确认。
+// 网格多选右键「AI 一键生成标签」：逐张调视觉模型，建议直接按差量写 XMP，不弹确认。
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, fireEvent, cleanup, screen, waitFor } from '@testing-library/react';
 import { ThumbnailGrid } from '../src/components/ThumbnailGrid';
@@ -24,7 +24,6 @@ const apiMock = {
   readBulkTags: vi.fn(async () => ok([])),
   writeBatchTags: vi.fn(async () => ok({ okCount: 0, failCount: 0 })),
   aiTagImage: vi.fn(async () => ok([])),
-  aiTagsApplyBatch: vi.fn(async () => ok({ okCount: 0, failCount: 0 })),
   revealFileInExplorer: vi.fn(async () => ok(undefined)),
   trashFiles: vi.fn(async () => ok({ trashed: [], failed: [] })),
   copyFileToClipboard: vi.fn(async () => ok(undefined)),
@@ -57,7 +56,7 @@ beforeEach(() => {
   for (const fn of Object.values(apiMock)) fn.mockClear();
   apiMock.getThumbnails.mockResolvedValue(ok([]));
   apiMock.readBulkTags.mockResolvedValue(ok([]));
-  apiMock.aiTagsApplyBatch.mockResolvedValue(ok({ okCount: 2, failCount: 0 }));
+  apiMock.writeBatchTags.mockResolvedValue(ok({ okCount: 2, failCount: 0 }));
   apiMock.aiTagImage.mockResolvedValue(ok(['工作记录', '空压机', '已有']));
   useAppStore.setState({
     roots: [{ id: 'r1', path: 'C:/Photos', alias: '照片', addedAt: 1 }],
@@ -93,7 +92,7 @@ describe('网格多选右键 · AI 一键生成标签', () => {
     expect(item.hasAttribute('disabled')).toBe(false);
   });
 
-  it('点击后对选中集逐张识别，把建议交给后端替换式写入，不弹确认框', async () => {
+  it('点击后对选中集逐张识别，按差量直接写 XMP，不弹确认框', async () => {
     render(<ThumbnailGrid />);
     fireEvent.contextMenu(screen.getByRole('button', { name: `打开图片预览：${a.name}` }));
     fireEvent.click(screen.getByTestId('menu-ai-tag'));
@@ -101,17 +100,13 @@ describe('网格多选右键 · AI 一键生成标签', () => {
     await waitFor(() =>
       expect(apiMock.aiTagImage.mock.calls.map((c) => c[0]).sort()).toEqual([a.absPath, b.absPath].sort())
     );
-    // a、b 都把建议标签整批交给后端做替换式差量（人工标签由后端保留）；确认框绝不出现
-    await waitFor(() => expect(apiMock.aiTagsApplyBatch).toHaveBeenCalledTimes(1));
-    const reqs = apiMock.aiTagsApplyBatch.mock.calls[0][0] as {
-      absPath: string;
-      suggested: string[];
-    }[];
-    expect(reqs.map((r) => r.absPath).sort()).toEqual([a.absPath, b.absPath].sort());
-    expect(reqs.find((r) => r.absPath === a.absPath)?.suggested).toEqual(['工作记录', '空压机', '已有']);
-    expect(reqs.find((r) => r.absPath === b.absPath)?.suggested).toEqual(['工作记录', '空压机', '已有']);
+    // a 已有「已有」，只 add 差量；b 全部新增；确认框绝不出现
+    await waitFor(() => expect(apiMock.writeBatchTags).toHaveBeenCalledTimes(1));
+    const reqs = apiMock.writeBatchTags.mock.calls[0][0] as { absPath: string; add: string[] }[];
+    expect(reqs.find((r) => r.absPath === a.absPath)?.add).toEqual(['工作记录', '空压机']);
+    expect(reqs.find((r) => r.absPath === b.absPath)?.add).toEqual(['工作记录', '空压机', '已有']);
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(useAppStore.getState().snackbar).toContain('AI 已为 2 张更新标签');
+    expect(useAppStore.getState().snackbar).toContain('AI 已为 2 张写入标签');
   });
 
   it('生成期间顶栏设置旁显示进度条、网格无遮罩，且队列锁禁止重复点击', async () => {

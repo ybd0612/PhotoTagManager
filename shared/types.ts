@@ -83,12 +83,6 @@ export interface TagWriteRequest {
   setLabel?: string; // 设置主标签 xmp:Label
 }
 
-/** AI 标签替换写入请求：只传建议标签，后端按上一次 AI 标签算差量、保留人工标签 */
-export interface AiTagApplyRequest {
-  absPath: string;
-  suggested: string[];
-}
-
 /** 缩略图（缓存 key = sha1(`${absPath}:${mtimeMs}:${size}`)） */
 export interface ThumbnailResult {
   absPath: string;
@@ -280,8 +274,6 @@ export interface PhotoTagApi {
   aiTagGetSettings(): Promise<IpcResult<AiTagSettings>>;
   aiTagSaveSettings(settings: AiTagSettings): Promise<IpcResult<AiTagSettings>>;
   aiTagImage(absPath: string): Promise<IpcResult<string[]>>;
-  aiTagsApply(req: AiTagApplyRequest): Promise<IpcResult<TagInfo>>;
-  aiTagsApplyBatch(reqs: AiTagApplyRequest[]): Promise<IpcResult<{ okCount: number; failCount: number }>>;
   // 窗口控制：右上角三个按钮由渲染层自绘（系统的画在网页之上，预览遮不住、对话框也压不住）
   windowMinimize(): Promise<IpcResult<void>>;
   windowToggleMaximize(): Promise<IpcResult<void>>;
