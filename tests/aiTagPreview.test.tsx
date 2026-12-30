@@ -18,6 +18,7 @@ function fail(message: string): { ok: false; error: { code: string; message: str
 const api = {
   getImageInfo: vi.fn(),
   aiTagImage: vi.fn(),
+  aiTagsApply: vi.fn(),
   writeImageTags: vi.fn(),
   copyFileToClipboard: vi.fn(),
   revealFileInExplorer: vi.fn(),
@@ -41,11 +42,16 @@ beforeEach(() => {
   vi.stubGlobal('api', api);
   api.getImageInfo.mockReset().mockResolvedValue(ok({ absPath: img.absPath, ok: true }));
   api.aiTagImage.mockReset().mockResolvedValue(ok(['工作记录', '空压机', '已有标签']));
-  api.writeImageTags
-    .mockReset()
-    .mockImplementation((req: { absPath: string; add?: string[] }) =>
-      Promise.resolve(ok({ absPath: req.absPath, subjects: ['已有标签', ...(req.add ?? [])], ok: true }))
-    );
+  // 模拟后端替换式写入：返回写后的完整标签（人工标签保留 + 本次 AI 建议）
+  api.aiTagsApply.mockReset().mockImplementation((req: { absPath: string; suggested: string[] }) =>
+    Promise.resolve(
+      ok({
+        absPath: req.absPath,
+        subjects: Array.from(new Set(['已有标签', ...req.suggested])),
+        ok: true,
+      })
+    )
+  );
   api.copyFileToClipboard.mockReset().mockResolvedValue(ok(undefined));
   api.revealFileInExplorer.mockReset().mockResolvedValue(ok(undefined));
   api.trashFiles.mockReset().mockResolvedValue(ok({ trashed: [], failed: [] }));
@@ -70,7 +76,7 @@ describe('图片详情 · AI 打标签确认流程', () => {
     const suggestions = await screen.findByTestId('ai-tag-suggestions');
     expect(within(suggestions).getByText('工作记录')).toBeTruthy();
     expect(within(suggestions).getByText('空压机')).toBeTruthy();
-    expect(api.writeImageTags).not.toHaveBeenCalled();
+    expect(api.aiTagsApply).not.toHaveBeenCalled();
   });
 
   it('取消关闭确认框，不写盘、标签不变', async () => {
@@ -78,32 +84,33 @@ describe('图片详情 · AI 打标签确认流程', () => {
     fireEvent.click(screen.getByTestId('preview-ai-tag'));
     await screen.findByTestId('ai-tag-suggestions');
     fireEvent.click(screen.getByRole('button', { name: '取消' }));
-    expect(api.writeImageTags).not.toHaveBeenCalled();
+    expect(api.aiTagsApply).not.toHaveBeenCalled();
     expect(useAppStore.getState().tagCache.get(img.absPath)).toEqual(['已有标签']);
   });
 
-  it('确认写入：只 add 差量里尚未存在的标签，保留已有标签', async () => {
+  it('确认写入：把建议标签交给后端替换式写入，人工标签保留', async () => {
     render(<PreviewOverlay />);
     fireEvent.click(screen.getByTestId('preview-ai-tag'));
     await screen.findByTestId('ai-tag-suggestions');
     fireEvent.click(screen.getByTestId('ai-tag-confirm'));
     await waitFor(() =>
-      expect(api.writeImageTags).toHaveBeenCalledWith({
+      expect(api.aiTagsApply).toHaveBeenCalledWith({
         absPath: img.absPath,
-        add: ['工作记录', '空压机'],
+        suggested: ['工作记录', '空压机', '已有标签'],
       })
     );
     expect(useAppStore.getState().tagCache.get(img.absPath)).toEqual(['已有标签', '工作记录', '空压机']);
+    expect(useAppStore.getState().snackbar).toContain('人工标签保留');
   });
 
-  it('建议标签全部已存在时提示未作改动，不写盘', async () => {
-    api.aiTagImage.mockResolvedValueOnce(ok(['已有标签']));
+  it('后端写入失败时回滚缓存并提示，不误清已有标签', async () => {
+    api.aiTagsApply.mockResolvedValueOnce({ absPath: img.absPath, subjects: [], ok: false });
     render(<PreviewOverlay />);
     fireEvent.click(screen.getByTestId('preview-ai-tag'));
     await screen.findByTestId('ai-tag-suggestions');
     fireEvent.click(screen.getByTestId('ai-tag-confirm'));
-    expect(api.writeImageTags).not.toHaveBeenCalled();
-    expect(useAppStore.getState().snackbar).toContain('未作改动');
+    await waitFor(() => expect(useAppStore.getState().snackbar).toContain('写入失败'));
+    expect(useAppStore.getState().tagCache.get(img.absPath)).toEqual(['已有标签']);
   });
 
   it('后端返回错误时用 snackbar 反馈，不弹确认框', async () => {
@@ -112,7 +119,7 @@ describe('图片详情 · AI 打标签确认流程', () => {
     fireEvent.click(screen.getByTestId('preview-ai-tag'));
     await waitFor(() => expect(useAppStore.getState().snackbar).toContain('AI 模型'));
     expect(screen.queryByTestId('ai-tag-suggestions')).toBeNull();
-    expect(api.writeImageTags).not.toHaveBeenCalled();
+    expect(api.aiTagsApply).not.toHaveBeenCalled();
   });
 
   it('生成期间显示遮罩层 loading，并拦截键盘翻页；请求结束后遮罩消失', async () => {

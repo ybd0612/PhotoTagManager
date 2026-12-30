@@ -1,7 +1,8 @@
 //! 标签元数据索引（cache 目录，原子落盘）。
 //!
 //! 设计目标：**自动校验 + 极少 IO + 无需手动同步**。
-//! - 每条缓存记录 `absPath → { size, mtimeMs, tags, label }`。
+//! - 每条缓存记录 `absPath → { size, mtimeMs, tags, label, ai_tags? }`，
+//!   `ai_tags` 记上一次 AI 替换写入的标签集合，供下次 AI 生成做「只替换 AI 标签、保留人工标签」的差量。
 //! - 校验只看元数据 `(size, mtimeMs)`：命中直接返回内存里的标签，零文件读；
 //!   不一致（外部改了图或改了标签）则丢弃旧条目，下次读走 `xmp_service::read_tags` 的定向探测后回填。
 //! - 写标签成功后由 IPC 层 write-through 同步本索引（含 `write_tags` 恢复后的 mtime），
@@ -24,6 +25,11 @@ struct TagIndexEntry {
     tags: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     label: Option<String>,
+    /// 上一次 AI 替换写入本文件的标签集合。下次 AI 重新生成时只移除「仍存在于当前标签里」的
+    /// 旧 AI 标签（remove = ai_tags ∩ current_tags），人工标签不在此集合内故绝不会被替换。
+    /// 仅随本应用 AI 写入更新；元数据 (size, mtimeMs) 校验失效时视为空，绝不误删。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ai_tags: Option<Vec<String>>,
 }
 
 #[derive(Default)]
@@ -77,7 +83,29 @@ impl TagIndex {
             .map(|e| (e.tags.clone(), e.label.clone()))
     }
 
-    /// 写入/回填一条缓存并标脏（落盘由 flush 统一做，避免逐张写文件）。
+    /// 同 `get_valid`，额外返回上一次 AI 写入的标签集合（无则空）。
+    pub fn get_valid_with_ai(
+        &self,
+        abs_path: &str,
+        size: u64,
+        mtime_ms: u64,
+    ) -> Option<(Vec<String>, Option<String>, Vec<String>)> {
+        let mut inner = self.inner.lock().unwrap();
+        Self::ensure_loaded(&mut inner, &self.file_path);
+        inner
+            .entries
+            .get(abs_path)
+            .filter(|e| e.size == size && e.mtime_ms == mtime_ms)
+            .map(|e| {
+                (
+                    e.tags.clone(),
+                    e.label.clone(),
+                    e.ai_tags.clone().unwrap_or_default(),
+                )
+            })
+    }
+
+    /// 写入/回填一条缓存并清空 ai_tags（外部改动或首次回填，旧 AI 来源已不可信）。
     pub fn put(
         &self,
         abs_path: &str,
@@ -85,6 +113,57 @@ impl TagIndex {
         mtime_ms: u64,
         tags: Vec<String>,
         label: Option<String>,
+    ) {
+        self.put_inner(abs_path, size, mtime_ms, tags, label, None);
+    }
+
+    /// 普通写标签后同步索引：保留同一文件此前记录的 ai_tags（人工增删标签不应让
+    /// 下一次 AI 替换丢失「哪些是 AI 标签」的记忆）。
+    pub fn put_keep_ai(
+        &self,
+        abs_path: &str,
+        size: u64,
+        mtime_ms: u64,
+        tags: Vec<String>,
+        label: Option<String>,
+    ) {
+        let mut inner = self.inner.lock().unwrap();
+        Self::ensure_loaded(&mut inner, &self.file_path);
+        let ai_tags = inner.entries.get(abs_path).and_then(|e| e.ai_tags.clone());
+        inner.entries.insert(
+            abs_path.to_string(),
+            TagIndexEntry {
+                size,
+                mtime_ms,
+                tags,
+                label,
+                ai_tags,
+            },
+        );
+        inner.dirty = true;
+    }
+
+    /// AI 替换写入后同步索引：同时记下本次 AI 建议标签，供下次替换式更新算差量。
+    pub fn put_with_ai(
+        &self,
+        abs_path: &str,
+        size: u64,
+        mtime_ms: u64,
+        tags: Vec<String>,
+        label: Option<String>,
+        ai_tags: Vec<String>,
+    ) {
+        self.put_inner(abs_path, size, mtime_ms, tags, label, Some(ai_tags));
+    }
+
+    fn put_inner(
+        &self,
+        abs_path: &str,
+        size: u64,
+        mtime_ms: u64,
+        tags: Vec<String>,
+        label: Option<String>,
+        ai_tags: Option<Vec<String>>,
     ) {
         let mut inner = self.inner.lock().unwrap();
         Self::ensure_loaded(&mut inner, &self.file_path);
@@ -95,6 +174,7 @@ impl TagIndex {
                 mtime_ms,
                 tags,
                 label,
+                ai_tags,
             },
         );
         inner.dirty = true;
@@ -218,6 +298,56 @@ mod tests {
         assert_eq!(
             after.get_valid("C:\\c.jpg", 1, 1),
             Some((vec!["新".into()], None))
+        );
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn ai_tags_persist_keep_ai_and_invalidate_on_meta_change() {
+        let (path, idx) = temp_index("ai-tags");
+        idx.put_with_ai(
+            "C:\\a.jpg",
+            100,
+            1000,
+            vec!["猫".into(), "工作记录".into()],
+            None,
+            vec!["工作记录".into()],
+        );
+        idx.flush();
+
+        let reloaded = TagIndex::new(path.clone());
+        assert_eq!(
+            reloaded.get_valid_with_ai("C:\\a.jpg", 100, 1000),
+            Some((
+                vec!["猫".into(), "工作记录".into()],
+                None,
+                vec!["工作记录".into()]
+            ))
+        );
+        // 元数据变化（外部改图）→ ai_tags 一并失效，绝不误删
+        assert_eq!(reloaded.get_valid_with_ai("C:\\a.jpg", 100, 2000), None);
+
+        // 人工加标签走 put_keep_ai：保留 ai_tags，仅更新 tags 与 mtime
+        reloaded.put_keep_ai(
+            "C:\\a.jpg",
+            100,
+            1100,
+            vec!["猫".into(), "工作记录".into(), "人工".into()],
+            None,
+        );
+        assert_eq!(
+            reloaded.get_valid_with_ai("C:\\a.jpg", 100, 1100),
+            Some((
+                vec!["猫".into(), "工作记录".into(), "人工".into()],
+                None,
+                vec!["工作记录".into()]
+            ))
+        );
+        // 回填/外部改动走 put：清空 ai_tags
+        reloaded.put("C:\\a.jpg", 100, 1200, vec!["猫".into()], None);
+        assert_eq!(
+            reloaded.get_valid_with_ai("C:\\a.jpg", 100, 1200),
+            Some((vec!["猫".into()], None, vec![]))
         );
         let _ = fs::remove_file(&path);
     }

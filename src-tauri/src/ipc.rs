@@ -461,12 +461,13 @@ fn read_tag_cached(abs_path: &str, index: &TagIndex) -> TagInfo {
 
 /// 写成功后 write-through 同步索引：取写后真实元数据（write_tags 已恢复 mtime）
 /// 与返回的新标签写入索引，避免本应用自己的写入被 mtime 校验误判为过期。
+/// 用 put_keep_ai：人工增删标签不清除上次 AI 标签记忆，下次 AI 仍可精确替换。
 fn sync_index_after_write(index: &TagIndex, info: &TagInfo) {
     if !info.ok {
         return;
     }
     if let Some((size, mtime_ms)) = tag_index::file_meta(Path::new(&info.abs_path)) {
-        index.put(
+        index.put_keep_ai(
             &info.abs_path,
             size,
             mtime_ms,
@@ -474,6 +475,51 @@ fn sync_index_after_write(index: &TagIndex, info: &TagInfo) {
             info.label.clone(),
         );
     }
+}
+
+/// AI 标签替换写入：读当前标签 + 上次 AI 标签（元数据校验一致才有效），
+/// 算差量只替换 AI 部分、保留人工标签，写成功后同步索引并记下本次 AI 建议。
+fn apply_ai_tags_one(abs_path: &str, suggested: &[String], index: &TagIndex) -> TagInfo {
+    let suggested = ai_service::normalize_suggested(suggested);
+    let Some((size, mtime_ms)) = tag_index::file_meta(Path::new(abs_path)) else {
+        return xmp_service::read_tags(abs_path);
+    };
+    let (current, old_ai) = match index.get_valid_with_ai(abs_path, size, mtime_ms) {
+        Some((tags, _label, ai)) => (tags, ai),
+        None => {
+            let info = xmp_service::read_tags(abs_path);
+            if info.ok {
+                index.put(
+                    abs_path,
+                    size,
+                    mtime_ms,
+                    info.subjects.clone(),
+                    info.label.clone(),
+                );
+            }
+            (info.subjects, Vec::new())
+        }
+    };
+    let (add, remove) = ai_service::plan_ai_tag_replace(&current, &old_ai, &suggested);
+    let info = xmp_service::write_tags(&TagWriteRequest {
+        abs_path: abs_path.to_string(),
+        add,
+        remove,
+        set_label: None,
+    });
+    if info.ok {
+        if let Some((size2, mtime2)) = tag_index::file_meta(Path::new(&info.abs_path)) {
+            index.put_with_ai(
+                &info.abs_path,
+                size2,
+                mtime2,
+                info.subjects.clone(),
+                info.label.clone(),
+                suggested,
+            );
+        }
+    }
+    info
 }
 
 #[tauri::command]
@@ -1002,6 +1048,70 @@ pub async fn ai_tag_image(abs_path: String, state: State<'_, AppState>) -> CmdRe
     }
 }
 
+/// AI 标签替换写入（单张，预览确认框用）：只替换上一次 AI 写入的标签，保留人工标签。
+#[tauri::command]
+pub async fn ai_tags_apply(
+    req: AiTagApplyRequest,
+    state: State<'_, AppState>,
+) -> CmdResult<TagInfo> {
+    if !is_inside_root(&req.abs_path, &state.root_paths()) {
+        return okv(TagInfo {
+            abs_path: req.abs_path,
+            subjects: vec![],
+            label: None,
+            ok: false,
+            error: Some("OUTSIDE_ROOT".into()),
+        });
+    }
+    let index = state.tag_index.clone();
+    match tauri::async_runtime::spawn_blocking(move || {
+        let info = apply_ai_tags_one(&req.abs_path, &req.suggested, &index);
+        index.flush();
+        info
+    })
+    .await
+    {
+        Ok(info) => okv(info),
+        Err(e) => blocking_err("写入 AI 标签失败", e),
+    }
+}
+
+/// AI 标签替换写入（批量，多选右键用）：逐张按差量替换 AI 标签，写入后由前端回读刷新缓存。
+#[tauri::command]
+pub async fn ai_tags_apply_batch(
+    reqs: Vec<AiTagApplyRequest>,
+    state: State<'_, AppState>,
+) -> CmdResult<BatchWriteResult> {
+    let roots = state.root_paths();
+    let index = state.tag_index.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let mut ok_count = 0u32;
+        let mut fail_count = 0u32;
+        for req in reqs {
+            if !is_inside_root(&req.abs_path, &roots) {
+                fail_count += 1;
+                continue;
+            }
+            let info = apply_ai_tags_one(&req.abs_path, &req.suggested, &index);
+            if info.ok {
+                ok_count += 1;
+            } else {
+                fail_count += 1;
+            }
+        }
+        index.flush();
+        (ok_count, fail_count)
+    })
+    .await;
+    match result {
+        Ok((ok_count, fail_count)) => okv(BatchWriteResult {
+            ok_count,
+            fail_count,
+        }),
+        Err(e) => blocking_err("批量写入 AI 标签失败", e),
+    }
+}
+
 // ───────────────────────────── 调试 / 更新 ─────────────────────────────
 
 #[tauri::command]
@@ -1070,6 +1180,8 @@ pub fn build_handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 's
         ai_tag_get_settings,
         ai_tag_save_settings,
         ai_tag_image,
+        ai_tags_apply,
+        ai_tags_apply_batch,
         app_get_user_data,
         update_check,
         update_download,

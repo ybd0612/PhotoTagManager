@@ -790,7 +790,8 @@ export function ThumbnailGrid(): JSX.Element {
   };
 
   /**
-   * 多选右键「AI 一键生成标签」：队列化逐张调视觉模型，建议标签直接按差量写 XMP，不弹确认框。
+   * 多选右键「AI 一键生成标签」：队列化逐张调视觉模型，建议标签交给后端按替换式差量写 XMP
+   * （只替换上一次 AI 标签、保留人工标签），不弹确认框。
    * 进度写全局 store（顶栏设置旁展示进度条，不再用遮罩挡住网格）；生成中禁止重入。
    * 限并发 3 避免一次打满视觉服务；单张失败不中断其余，最后汇总一次批量写 + 回填缓存。
    */
@@ -802,7 +803,7 @@ export function ThumbnailGrid(): JSX.Element {
     if (state.aiBatchProgress !== null || paths.length === 0) return;
     const setProgress = state.setAiBatchProgress;
     setProgress({ done: 0, total: paths.length });
-    const addReqs: { absPath: string; add: string[] }[] = [];
+    const applyReqs: { absPath: string; suggested: string[] }[] = [];
     let recognizeFailed = 0;
     try {
       const queue = [...paths];
@@ -812,9 +813,7 @@ export function ThumbnailGrid(): JSX.Element {
           if (!absPath) return;
           try {
             const suggested = await call(getApi().aiTagImage(absPath));
-            const current = useAppStore.getState().tagCache.get(absPath) ?? [];
-            const toAdd = suggested.filter((t) => !current.includes(t));
-            if (toAdd.length > 0) addReqs.push({ absPath, add: toAdd });
+            applyReqs.push({ absPath, suggested });
           } catch {
             recognizeFailed += 1;
           }
@@ -824,12 +823,12 @@ export function ThumbnailGrid(): JSX.Element {
         }
       };
       await Promise.all(Array.from({ length: Math.min(3, paths.length) }, () => worker()));
-      if (addReqs.length > 0) {
-        const res = await call(getApi().writeBatchTags(addReqs));
-        const results = await call(getApi().readBulkTags(addReqs.map((r) => r.absPath)));
+      if (applyReqs.length > 0) {
+        const res = await call(getApi().aiTagsApplyBatch(applyReqs));
+        const results = await call(getApi().readBulkTags(applyReqs.map((r) => r.absPath)));
         useAppStore.getState().setTagsForImages(results);
         state.setSnackbar(
-          `AI 已为 ${res.okCount} 张写入标签${res.failCount > 0 ? `，${res.failCount} 张写入失败` : ''}` +
+          `AI 已为 ${res.okCount} 张更新标签${res.failCount > 0 ? `，${res.failCount} 张写入失败` : ''}` +
             (recognizeFailed > 0 ? `，${recognizeFailed} 张识别失败` : '')
         );
       } else if (recognizeFailed > 0) {

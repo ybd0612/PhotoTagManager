@@ -24,12 +24,12 @@ const VISION_TIMEOUT: Duration = Duration::from_secs(90);
 const VISION_MAX_EDGE: u32 = 1568;
 const VISION_JPEG_QUALITY: u8 = 82;
 /// 一次打标签最多保留的标签数（与提示词「1～5 个」一致）
-const MAX_TAGS: usize = 5;
+pub const MAX_TAGS: usize = 5;
 
 /// 固定系统提示词（不可编辑）：把最终输出钉死成程序可稳定解析的格式。
 /// 用户可编辑的提示词放在 user message 里，两者叠加后无论用户怎么写，
 /// 最终都按「英文逗号分隔、只输出标签」回传，避免模型夹带解释把解析打挂。
-pub const SYSTEM_TAG_PROMPT: &str = "你是图片标签提取器。必须严格遵守输出格式：只输出标签本身，1～5 个，用英文逗号分隔；只保留强相关、高置信度的短名词或名词短语，不强行凑数。禁止输出任何解释、编号、分类标题、引号、代码块、Markdown 或其他文字；若无法识别，输出空字符串。";
+pub const SYSTEM_TAG_PROMPT: &str = "你是图片标签提取器。必须严格遵守输出格式：只输出标签本身，1～5 个，用英文逗号分隔；只保留强相关、高置信度的短名词或名词短语，不强行凑数；按显著性与置信度从高到低稳定排序、固定选取最典型的一组，使同一张图片多次提取的结果保持一致。禁止输出任何解释、编号、分类标题、引号、代码块、Markdown 或其他文字；若无法识别，输出空字符串。";
 
 /// 用户可在「标签管理」文本域里修改的提示词默认值。
 /// 只放「怎么挑标签」的语义规则与参考风格；输出格式/数量/禁止解释由 SYSTEM_TAG_PROMPT 固定负责，
@@ -307,6 +307,7 @@ pub fn build_vision_payload(model: &str, user_prompt: &str, image_data_url: &str
             ]}
         ],
         "temperature": 0,
+        "top_p": 1,
         "max_tokens": 200,
         "stream": false
     })
@@ -386,8 +387,52 @@ pub fn parse_tag_response(body: &Value) -> Vec<String> {
     tags
 }
 
+/// 归一化 AI 建议标签：去重保序、最多保留 5 个（与提示词「1～5 个」一致）。
+/// IPC 入参来自前端，不能假设已清洗，这里兜底防止一次塞进过多标签。
+pub fn normalize_suggested(suggested: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for raw in suggested {
+        let tag = raw.trim();
+        if tag.is_empty() || tag.chars().count() > 32 {
+            continue;
+        }
+        if !out.iter().any(|t| t == tag) {
+            out.push(tag.to_string());
+        }
+        if out.len() >= MAX_TAGS {
+            break;
+        }
+    }
+    out
+}
+
+/// 计算 AI 标签「替换式」差量：
+/// - `remove` = 上一次 AI 写入、当前仍存在、且本次不再建议的标签（只删 AI 自己的，不碰人工标签；
+///   本次仍建议的标签保持原样，避免删了又不补回导致丢失）；
+/// - `add` = 本次建议里当前还没有的标签。
+///
+/// 二者交给 `xmp_service::write_tags` 做差量写，最终标签 = 人工标签 ∪ 本次 AI 建议。
+pub fn plan_ai_tag_replace(
+    current: &[String],
+    old_ai: &[String],
+    suggested: &[String],
+) -> (Vec<String>, Vec<String>) {
+    let suggested = normalize_suggested(suggested);
+    let remove: Vec<String> = old_ai
+        .iter()
+        .filter(|t| current.contains(t) && !suggested.contains(t))
+        .cloned()
+        .collect();
+    let add: Vec<String> = suggested
+        .iter()
+        .filter(|t| !current.contains(t))
+        .cloned()
+        .collect();
+    (add, remove)
+}
+
 /// AI 自动打标签：读本机图片 → 缩放编码 → POST `{base}/chat/completions` → 解析标签列表。
-/// 只返回建议标签给前端确认，绝不在此处写 XMP（写入由用户确认后走 tags_write_image）。
+/// 只返回建议标签给前端确认，绝不在此处写 XMP（写入由用户确认后走 ai_tags_apply）。
 pub async fn generate_tags(
     base: &str,
     api_key: &str,
@@ -586,5 +631,64 @@ mod tests {
         assert_eq!(clean_tag("「群聊截图」"), Some("群聊截图".into()));
         assert_eq!(clean_tag("说明：这是截图"), None);
         assert_eq!(clean_tag(""), None);
+    }
+
+    #[test]
+    fn build_vision_payload_uses_deterministic_sampling() {
+        let body = build_vision_payload("gpt-4o", "提示", "data:image/jpeg;base64,AAAA");
+        assert_eq!(body["temperature"], json!(0));
+        assert_eq!(body["top_p"], json!(1));
+    }
+
+    #[test]
+    fn normalize_suggested_dedups_and_caps_at_five() {
+        let raw: Vec<String> = ["甲", " 乙 ", "甲", "丙", "丁", "戊", "己"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        assert_eq!(
+            normalize_suggested(&raw),
+            vec!["甲", "乙", "丙", "丁", "戊"]
+        );
+    }
+
+    #[test]
+    fn plan_ai_tag_replace_keeps_manual_tags_and_only_swaps_old_ai_tags() {
+        // 当前标签：人工「空压机」+ 上次 AI「工作记录,群聊截图」
+        let current: Vec<String> = ["空压机", "工作记录", "群聊截图"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let old_ai: Vec<String> = ["工作记录", "群聊截图"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        // 本次 AI 建议：「工作记录,调试」
+        let suggested: Vec<String> = ["工作记录", "调试"].iter().map(|s| s.to_string()).collect();
+        let (add, remove) = plan_ai_tag_replace(&current, &old_ai, &suggested);
+        assert_eq!(add, vec!["调试"]);
+        assert_eq!(remove, vec!["群聊截图"]);
+        // 模拟写盘后的最终标签：人工标签未动，AI 部分被替换
+        let mut final_tags: Vec<String> = current
+            .iter()
+            .filter(|t| !remove.contains(t))
+            .cloned()
+            .collect();
+        final_tags.extend(add);
+        assert_eq!(final_tags, vec!["空压机", "工作记录", "调试"]);
+
+        // 用户手动删掉旧 AI 标签后，remove 不应复活它
+        let current2: Vec<String> = ["空压机", "工作记录"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let (add2, remove2) = plan_ai_tag_replace(&current2, &old_ai, &suggested);
+        assert_eq!(add2, vec!["调试"]);
+        assert_eq!(remove2, Vec::<String>::new());
+
+        // 首次 AI 写入（old_ai 为空）时是纯追加，绝不删人工标签
+        let (add3, remove3) = plan_ai_tag_replace(&["空压机".into()], &[], &suggested);
+        assert_eq!(add3, vec!["工作记录", "调试"]);
+        assert!(remove3.is_empty());
     }
 }

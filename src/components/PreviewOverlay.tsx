@@ -285,19 +285,25 @@ export function PreviewOverlay(): JSX.Element | null {
     }
   };
 
-  /** 确认写入：只 add 差量里尚未存在的标签，保留已有标签不动 */
-  const handleConfirmAiTags = (): void => {
+  /** 确认写入：交给后端按上一次 AI 标签算差量，只替换 AI 部分、保留人工标签 */
+  const handleConfirmAiTags = async (): Promise<void> => {
     const suggestion = aiSuggestion;
     setAiSuggestion(null);
     if (!suggestion || suggestion.absPath !== image.absPath) return;
-    const current = tagCache.get(image.absPath) ?? image.tags ?? [];
-    const toAdd = suggestion.tags.filter((t) => !current.includes(t));
-    if (toAdd.length === 0) {
-      setSnackbar('建议标签已全部存在，未作改动');
-      return;
+    const prev = tagCache.get(image.absPath) ?? image.tags ?? [];
+    try {
+      const result = await call(getApi().aiTagsApply({ absPath: suggestion.absPath, suggested: suggestion.tags }));
+      if (!result.ok) {
+        setTagsForPath(image.absPath, prev);
+        setSnackbar('AI 标签写入失败，请检查文件是否只读后重试');
+        return;
+      }
+      setTagsForPath(result.absPath, result.subjects, result.label);
+      setSnackbar('AI 标签已更新（人工标签保留）');
+    } catch {
+      setTagsForPath(image.absPath, prev);
+      setSnackbar('AI 标签写入失败，请检查文件是否只读后重试');
     }
-    void applyWrite([...current, ...toAdd], { add: toAdd });
-    setSnackbar(`已写入 ${toAdd.length} 个 AI 标签`);
   };
 
   return (
