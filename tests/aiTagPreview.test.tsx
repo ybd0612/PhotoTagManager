@@ -96,6 +96,21 @@ describe('图片详情 · AI 打标签确认流程', () => {
     expect(useAppStore.getState().tagCache.get(img.absPath)).toEqual(['已有标签', '工作记录', '空压机']);
   });
 
+  it('手动加标签时后端写失败（ok:false）回滚缓存，不把标签清空', async () => {
+    api.writeImageTags.mockResolvedValueOnce({
+      absPath: img.absPath,
+      subjects: [],
+      ok: false,
+      error: 'READONLY_FILE',
+    });
+    render(<PreviewOverlay />);
+    const input = screen.getByPlaceholderText('输入标签，回车添加');
+    fireEvent.change(input, { target: { value: '新标签' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(useAppStore.getState().snackbar).toContain('写入失败'));
+    expect(useAppStore.getState().tagCache.get(img.absPath)).toEqual(['已有标签']);
+  });
+
   it('建议标签全部已存在时提示未作改动，不写盘', async () => {
     api.aiTagImage.mockResolvedValueOnce(ok(['已有标签']));
     render(<PreviewOverlay />);

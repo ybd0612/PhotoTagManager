@@ -247,6 +247,13 @@ export function PreviewOverlay(): JSX.Element | null {
     setTagsForPath(image.absPath, nextTags);
     try {
       const result = await call(getApi().writeImageTags({ absPath: image.absPath, ...request }));
+      // 后端写失败时 TagInfo.ok=false、subjects 为空，外层 okv 信封仍 ok:true，
+      // 不能拿空 subjects 覆盖缓存（否则看起来像「标签被清空」），回滚并提示
+      if (result.ok === false) {
+        setTagsForPath(image.absPath, prev);
+        setSnackbar('标签写入失败，请检查文件是否只读后重试');
+        return;
+      }
       setTagsForPath(result.absPath, result.subjects, result.label);
     } catch {
       setTagsForPath(image.absPath, prev);

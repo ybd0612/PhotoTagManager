@@ -212,13 +212,19 @@ fn parse_packet(packet: &str) -> (Vec<String>, Option<String>) {
     (subjects, label.filter(|l| !l.is_empty()))
 }
 
-/// 取 `<rdf:Description ... 名称="值">` 属性（作用于第一个 Description 元素）
+/// 取 `<rdf:Description ... 名称="值">` 属性（作用于第一个 Description 元素）。
+/// 兼容双引号与单引号：ExifTool 等外部工具写 XMP 常用单引号（真实样本已验证）。
 fn attr(packet: &str, name: &str) -> Option<String> {
-    let key = format!("{name}=\"");
-    let at = packet.find(&key)? + key.len();
-    let rest = &packet[at..];
-    let close = rest.find('"')?;
-    Some(unescape_xml(&rest[..close]))
+    for quote in ['"', '\''] {
+        let key = format!("{name}={quote}");
+        if let Some(pos) = packet.find(&key) {
+            let rest = &packet[pos + key.len()..];
+            if let Some(close) = rest.find(quote) {
+                return Some(unescape_xml(&rest[..close]));
+            }
+        }
+    }
+    None
 }
 
 /// 取 `<dc:subject><rdf:Bag><rdf:li>…</rdf:li></rdf:Bag></dc:subject>` 里的条目
@@ -407,20 +413,28 @@ fn patch_packet(existing: &str, subjects: &[String], label: Option<&str>) -> Str
     out = remove_element(&out, "dc:subject");
     out = remove_attr(&out, "dc:subject");
 
-    // ② 定位第一个 rdf:Description 开标签，改写属性
+    // ② 定位第一个 rdf:Description 开标签，改写属性。
+    // 必须跳过引号内的 '>'（属性值可能含 >），并保留开标签的 '>' —— 否则每写一次
+    // 就啃掉一个 '>'，packet 逐步畸形，最终 parse_packet 读不到标签导致「清掉只留最后」。
     if let Some(open_start) = out.find("<rdf:Description") {
-        if let Some(rel_gt) = out[open_start..].find('>') {
+        let after = &out[open_start..];
+        if let Some(rel_gt) = find_tag_end(after) {
             let open_end = open_start + rel_gt; // '>' 的下标
             let head = &out[open_start..open_end];
+            // 开标签内部不该出现 '<'：若出现说明历史写入已啃坏 XML（如残留
+            // <ptm:Tags[…]</ptm:Tags 碎片），此时放弃定点修补，整段重建洗净，
+            // 保证标签不丢、结构自愈，好过继续在畸形文本上叠加。
+            if head["<rdf:Description".len()..].contains('<') {
+                return build_packet(subjects, label);
+            }
             let mut new_head = remove_attr_in(head, "ptm:Tags");
             new_head = remove_attr_in(&new_head, "xmp:Label");
+            // 去掉开标签末尾可能残留的 "/"（自闭合写法），统一补回 '>'
+            let trimmed = new_head.trim_end_matches(['/', ' ', '\n', '\t']);
+            new_head = trimmed.to_string();
             // 追加 ptm 命名空间声明（没有才加，重复声明会让解析器只认第一个）
             if !new_head.contains("xmlns:ptm=") {
-                new_head = new_head.replacen(
-                    "<rdf:Description",
-                    &format!("<rdf:Description xmlns:ptm=\"{PTM_NS}\""),
-                    1,
-                );
+                new_head.push_str(&format!(" xmlns:ptm=\"{PTM_NS}\""));
             }
             new_head.push(' ');
             new_head.push_str(&tags_attr);
@@ -428,12 +442,30 @@ fn patch_packet(existing: &str, subjects: &[String], label: Option<&str>) -> Str
                 new_head.push(' ');
                 new_head.push_str(la);
             }
+            new_head.push('>');
             out.replace_range(open_start..=open_end, &new_head);
             return out;
         }
     }
     // 找不到 Description（畸形 packet）：整段重建，好过写坏
     build_packet(subjects, label)
+}
+
+/// 找 XML 开标签的结束 '>' 下标：跳过单/双引号内的 '>'，避免被属性值里的 '>' 截断。
+fn find_tag_end(s: &str) -> Option<usize> {
+    let mut quote: Option<u8> = None;
+    for (i, b) in s.bytes().enumerate() {
+        match quote {
+            Some(q) if b == q => quote = None,
+            Some(_) => {}
+            None => match b {
+                b'"' | b'\'' => quote = Some(b),
+                b'>' => return Some(i),
+                _ => {}
+            },
+        }
+    }
+    None
 }
 
 fn remove_element(s: &str, name: &str) -> String {
@@ -450,16 +482,18 @@ fn remove_element(s: &str, name: &str) -> String {
     }
 }
 
+/// 删除某个属性值（兼容单/双引号），连带前面的空白，避免留下 "  >"。
 fn remove_attr(s: &str, name: &str) -> String {
-    let key = format!("{name}=\"");
-    match s.find(&key) {
-        Some(at) => {
-            if let Some(close) = s[at + key.len()..].find('"') {
+    for quote in ['"', '\''] {
+        let key = format!("{name}={quote}");
+        if let Some(at) = s.find(&key) {
+            if let Some(close) = s[at + key.len()..].find(quote) {
                 let end = at + key.len() + close + 1;
-                // 连带前面的空格，避免留下 "  >"
                 let mut start = at;
                 while start > 0
-                    && (s.as_bytes()[start - 1] == b' ' || s.as_bytes()[start - 1] == b'\n')
+                    && (s.as_bytes()[start - 1] == b' '
+                        || s.as_bytes()[start - 1] == b'\n'
+                        || s.as_bytes()[start - 1] == b'\t')
                 {
                     start -= 1;
                 }
@@ -468,14 +502,21 @@ fn remove_attr(s: &str, name: &str) -> String {
                 out.push_str(&s[end..]);
                 return out;
             }
-            s.to_string()
         }
-        None => s.to_string(),
     }
+    s.to_string()
 }
 
+/// 删掉所有同名属性（历史畸形 packet 可能残留多份 ptm:Tags，需清干净再写）
 fn remove_attr_in(s: &str, name: &str) -> String {
-    remove_attr(s, name)
+    let mut out = s.to_string();
+    loop {
+        let next = remove_attr(&out, name);
+        if next == out {
+            return out;
+        }
+        out = next;
+    }
 }
 
 /// 全新 packet：exiftool 的写法形态（xpacket 包裹 + 单 Description）
@@ -1056,6 +1097,258 @@ mod tests {
             "iTXt 必须在 IEND 之前"
         );
         assert!(extract_packet(&out).is_some());
+    }
+
+    #[test]
+    fn repeated_adds_keep_previous_tags_on_png() {
+        let path =
+            std::env::temp_dir().join(format!("ptm-xmp-repeated-add-{}.png", std::process::id()));
+        let mut raw: Vec<u8> = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+        raw.extend_from_slice(&[0, 0, 0, 0, b'I', b'H', b'D', b'R', 0, 0, 0, 0]);
+        raw.extend_from_slice(&[0, 0, 0, 0, b'I', b'E', b'N', b'D', 0, 0, 0, 0]);
+        fs::write(&path, &raw).unwrap();
+        let p = path.to_string_lossy().into_owned();
+
+        // 模拟 AI 打标签：add 5 个
+        let ai = write_tags(&TagWriteRequest {
+            abs_path: p.clone(),
+            add: ["工作群聊", "聊天截图", "工业设备", "空压机", "压力控制"]
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
+            remove: vec![],
+            set_label: None,
+        });
+        assert!(ai.ok, "AI 写入失败：{:?}", ai.error);
+        assert_eq!(ai.subjects.len(), 5);
+
+        // 模拟「点其他图、关闭、再点回第一张图」期间可能发生的读回
+        let mid_read = read_tags(&p);
+        assert_eq!(
+            mid_read.subjects.len(),
+            5,
+            "中途读回不该丢：{:?}",
+            mid_read.subjects
+        );
+
+        // 模拟手动输入一个标签：只传 add，不传 remove
+        let manual = write_tags(&TagWriteRequest {
+            abs_path: p.clone(),
+            add: vec!["手动标签".into()],
+            remove: vec![],
+            set_label: None,
+        });
+        assert!(manual.ok, "手动写入失败：{:?}", manual.error);
+        assert_eq!(
+            manual.subjects.len(),
+            6,
+            "手动加标签不该清掉 AI 标签：{:?}",
+            manual.subjects
+        );
+        let readback = read_tags(&p);
+        assert_eq!(
+            readback.subjects.len(),
+            6,
+            "读回不该丢标签：{:?}",
+            readback.subjects
+        );
+        // 再手动输入第二个标签
+        let manual2 = write_tags(&TagWriteRequest {
+            abs_path: p.clone(),
+            add: vec!["手动标签2".into()],
+            remove: vec![],
+            set_label: None,
+        });
+        assert_eq!(
+            manual2.subjects.len(),
+            7,
+            "连续手动加标签不该清掉：{:?}",
+            manual2.subjects
+        );
+        assert_eq!(read_tags(&p).subjects.len(), 7, "连续写入后读回不该丢");
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn healed_packet_from_real_exiftool_sample() {
+        // 真实图片 PixPin_2025-07-16_17-08-03.png 抓到的已被啃坏的 XMP：
+        // 混有 <ptm:Tags[&quot;111&quot;]</ptm:Tags 畸形碎片 + 单引号属性 + 双引号 ptm:Tags
+        let real = "<x:xmpmeta xmlns:x='adobe:ns:meta/' x:xmptk='Image::ExifTool 13.59'>\n<rdf:RDF xmlns:rdf='http://www.w3.org/1999-02-22-rdf-syntax-ns#'>\n\n <rdf:Description rdf:about=''\n  xmlns:ptm='https://phototagmanager.local/ptm/1.0/'\n  <ptm:Tags[&quot;111&quot;]</ptm:Tags ptm:Tags=\"[&quot;工作群聊&quot;,&quot;聊天截图&quot;,&quot;工业设备&quot;,&quot;空压机&quot;,&quot;压力控制&quot;,&quot;5&quot;,&quot;1&quot;]\"\n </rdf:Description>\n</rdf:RDF>\n</x:xmpmeta>";
+        let (before, _) = parse_packet(real);
+        assert_eq!(
+            before.len(),
+            7,
+            "畸形 packet 也应读出全部标签：{:?}",
+            before
+        );
+
+        let s = |xs: &[&str]| xs.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        // 基于此畸形 packet 写入新标签，应整段重建自愈，标签一个不少
+        let patched = patch_packet(
+            real,
+            &s(&[
+                "工作群聊",
+                "聊天截图",
+                "工业设备",
+                "空压机",
+                "压力控制",
+                "5",
+                "1",
+                "新标签",
+            ]),
+            None,
+        );
+        assert!(
+            !patched.contains("<ptm:Tags["),
+            "畸形碎片必须被洗净：{patched}"
+        );
+        let (after, _) = parse_packet(&patched);
+        assert_eq!(after.len(), 8, "自愈后应保留全部标签：{:?}", after);
+        // 再改一次仍稳定
+        let patched2 = patch_packet(
+            &patched,
+            &s(&[
+                "工作群聊",
+                "聊天截图",
+                "工业设备",
+                "空压机",
+                "压力控制",
+                "5",
+                "1",
+                "新标签",
+                "再一个",
+            ]),
+            None,
+        );
+        let (after2, _) = parse_packet(&patched2);
+        assert_eq!(after2.len(), 9, "二次 patch 后仍稳定：{:?}", after2);
+    }
+
+    #[test]
+    fn exiftool_single_quote_packet_survives_repeated_adds() {
+        // 真实图片里 ExifTool 写的单引号 XMP（x:xmptk='Image::ExifTool 13.59'）
+        let path =
+            std::env::temp_dir().join(format!("ptm-xmp-exiftool-{}.png", std::process::id()));
+        let mut raw: Vec<u8> = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+        raw.extend_from_slice(&[0, 0, 0, 0, b'I', b'H', b'D', b'R', 0, 0, 0, 0]);
+        let packet = "<x:xmpmeta xmlns:x='adobe:ns:meta/' x:xmptk='Image::ExifTool 13.59'>\n<rdf:RDF xmlns:rdf='http://www.w3.org/1999-02-22-rdf-syntax-ns#'>\n <rdf:Description rdf:about=''\n  xmlns:ptm='https://phototagmanager.local/ptm/1.0/'\n  ptm:Tags='[&quot;工作群聊&quot;,&quot;聊天截图&quot;,&quot;工业设备&quot;,&quot;空压机&quot;,&quot;压力控制&quot;]'\n />\n</rdf:RDF>\n</x:xmpmeta>";
+        // iTXt 形态放 IEND 前
+        let mut data = b"XML:com.adobe.xmp\x00\x00\x00\x00\x00".to_vec();
+        data.extend_from_slice(packet.as_bytes());
+        let mut chunk = Vec::new();
+        chunk.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        chunk.extend_from_slice(b"iTXt");
+        chunk.extend_from_slice(&data);
+        let mut crc = crc32fast::Hasher::new();
+        crc.update(b"iTXt");
+        crc.update(&data);
+        chunk.extend_from_slice(&crc.finalize().to_be_bytes());
+        raw.extend_from_slice(&chunk);
+        raw.extend_from_slice(&[0, 0, 0, 0, b'I', b'E', b'N', b'D', 0, 0, 0, 0]);
+        fs::write(&path, &raw).unwrap();
+        let p = path.to_string_lossy().into_owned();
+
+        let before = read_tags(&p);
+        assert_eq!(
+            before.subjects.len(),
+            5,
+            "单引号 XMP 应读出 5 个标签：{:?}",
+            before.subjects
+        );
+
+        // AI 打标签：add 5 个
+        let ai = write_tags(&TagWriteRequest {
+            abs_path: p.clone(),
+            add: ["工作群聊", "聊天截图", "工业设备", "空压机", "压力控制"]
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
+            remove: vec![],
+            set_label: None,
+        });
+        assert!(ai.ok, "AI 写入失败：{:?}", ai.error);
+        let ai_rb = read_tags(&p);
+        assert_eq!(
+            ai_rb.subjects.len(),
+            5,
+            "AI 写后读回应保留 5 个标签：{:?}",
+            ai_rb.subjects
+        );
+
+        // 手动输入两个标签，每次只发 add
+        for i in 1..=2 {
+            let r = write_tags(&TagWriteRequest {
+                abs_path: p.clone(),
+                add: vec![format!("手动{i}")],
+                remove: vec![],
+                set_label: None,
+            });
+            assert!(r.ok, "第 {i} 次手动写入失败：{:?}", r.error);
+            assert!(
+                r.subjects.len() >= 5 + i,
+                "第 {i} 次手动写入后不该清掉 AI 标签：{:?}",
+                r.subjects
+            );
+            let rb = read_tags(&p);
+            assert!(
+                rb.subjects.len() >= 5 + i,
+                "第 {i} 次手动写后读回不该清掉 AI 标签：{:?}",
+                rb.subjects
+            );
+        }
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn concurrent_adds_do_not_wipe_tags() {
+        let path =
+            std::env::temp_dir().join(format!("ptm-xmp-concurrent-{}.png", std::process::id()));
+        let mut raw: Vec<u8> = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+        raw.extend_from_slice(&[0, 0, 0, 0, b'I', b'H', b'D', b'R', 0, 0, 0, 0]);
+        raw.extend_from_slice(&[0, 0, 0, 0, b'I', b'E', b'N', b'D', 0, 0, 0, 0]);
+        fs::write(&path, &raw).unwrap();
+        let p = path.to_string_lossy().into_owned();
+
+        // 先写入 AI 的 5 个标签
+        let ai = write_tags(&TagWriteRequest {
+            abs_path: p.clone(),
+            add: ["工作群聊", "聊天截图", "工业设备", "空压机", "压力控制"]
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
+            remove: vec![],
+            set_label: None,
+        });
+        assert!(ai.ok && ai.subjects.len() == 5);
+
+        // 连续快速输入两个标签：两次写并发
+        let p1 = p.clone();
+        let p2 = p.clone();
+        let t1 = std::thread::spawn(move || {
+            write_tags(&TagWriteRequest {
+                abs_path: p1,
+                add: vec!["手动1".into()],
+                remove: vec![],
+                set_label: None,
+            })
+        });
+        let t2 = std::thread::spawn(move || {
+            write_tags(&TagWriteRequest {
+                abs_path: p2,
+                add: vec!["手动2".into()],
+                remove: vec![],
+                set_label: None,
+            })
+        });
+        let _ = t1.join().unwrap();
+        let _ = t2.join().unwrap();
+        let final_tags = read_tags(&p).subjects;
+        assert!(
+            final_tags.len() >= 5,
+            "并发写不该清掉 AI 标签：{:?}",
+            final_tags
+        );
+        let _ = fs::remove_file(&path);
     }
 
     #[test]
